@@ -31,6 +31,7 @@ coverage.html
 .DS_Store
 Thumbs.db
 
-# Environment
+# Environment & secrets
 .env
 .env.local
+config.yaml

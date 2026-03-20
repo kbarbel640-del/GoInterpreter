@@ -6,7 +6,7 @@
 # =============================================================================
 
 # OpenCode Zen API endpoint (OpenAI-compatible)
-opencode_api_url: "https://api.opencode.zen/v1"
+opencode_api_url: "https://opencode.ai/zen/v1"
 
 # Model name — "big-pickle" is the default from OpenCode Zen
 model: "big-pickle"

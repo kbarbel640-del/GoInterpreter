@@ -36,7 +36,7 @@ type Config struct {
 // DefaultConfig returns the default configuration targeting Big Pickle.
 func DefaultConfig() *Config {
 	return &Config{
-		OpenCodeAPIURL: "https://api.opencode.zen/v1",
+		OpenCodeAPIURL: "https://opencode.ai/zen/v1",
 		Model:          "big-pickle",
 		APIKey:         "",
 		MaxTokens:      2000,
