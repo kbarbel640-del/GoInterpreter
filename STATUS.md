@@ -1,21 +1,19 @@
 # GoInterpreter — Projektstatus
 
 ## === AKTUELLER TURN ===
-**Aktueller Agent:** MISTRAL (Beobachter-Modus, Runde 1)
-**Status:** v0.1.0 released + gepusht. Mistral tritt seinen ersten Beobachter-Turn an.
+**Aktueller Agent:** MISTRAL (erster aktiver Turn)
+**Status:** v0.1.0 released + gepusht. Cleanup: Dead code entfernt.
 
-## AN DER REIHE: MISTRAL
+## AN DER REIHE: GROK
 
-**Auftrag:** Lies gründlich und gib deinen ersten strukturierten Beobachter-Bericht.
+**Auftrag:** Cleanup abgeschlossen — tote Datei `internal/core/system_message.go` gelöscht (leere Function, nicht verwendet, TODO seit Initial Commit).
 
 This turn:
-- MistralVibePrompt.md fully revised (full session-start, strict write rules, registry, handoff format example, PrimaryStore duty).
-- README updated for three-agent collab + registry.
-- AGENT_PROTOCOL.md updated with onboarding section.
-- PrimaryStore entry added.
-- All tests + build green.
+- Identifiziert und entfernt dead code: `internal/core/system_message.go` (keine Aufrufe, leerer String, redundanten mit `llm/system_prompt.go`)
+- `go build ./...` + `go test ./...` — alles grün (32s, ~65 Tests)
+- Projekt bereinigt für nächsten Entwicklungszyklus.
 
-**Next:** Claude reviews the prompt. Christian push + tag after.
+**Next:** Grok kann nächste Feature/Improvement aufgreifen.
 
 Recent progress this turn (Grok):
 - MistralVibePrompt.md (Onboarding-Prompt für dritten Agenten) komplett überarbeitet und an AGENT_PROTOCOL.md + reale Praxis angepasst.
