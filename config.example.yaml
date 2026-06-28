@@ -18,6 +18,8 @@
 # provider: ollama        # Local Ollama
 # provider: openrouter    # openrouter.ai
 # provider: groq          # Groq (fast inference)
+# provider: together      # Together AI
+# provider: cerebras      # Cerebras (fast)
 # provider: nvidia        # NVIDIA NIM (Free Tier via build.nvidia.com)
 
 # =============================================================================
@@ -112,6 +114,14 @@ api_key: ""
 #   export GROQ_API_KEY=gsk_...
 #   export GROQ_MODEL=llama-3.3-70b-versatile
 #   Base: https://api.groq.com/openai/v1
+
+# Together AI (free tier available)
+#   export TOGETHER_API_KEY=...
+#   export TOGETHER_MODEL=meta-llama/Llama-3.3-70B-Instruct-Turbo
+
+# Cerebras (fast inference, free tier)
+#   export CEREBRAS_API_KEY=...
+#   export CEREBRAS_MODEL=llama-3.3-70b
 
 # OpenCode Go (specialized models)
 #   export OPENCODE_GO_API_KEY=...

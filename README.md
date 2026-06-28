@@ -108,6 +108,10 @@ export NVIDIA_MODEL=meta/llama-3.3-70b-instruct
 # Local Ollama
 export OLLAMA_MODEL=qwen2.5-coder:14b
 ./bin/gointerpreter
+
+# Additional from registry (examples)
+# export TOGETHER_API_KEY=... ; export TOGETHER_MODEL=meta-llama/Llama-3.3-70B-Instruct-Turbo
+# export CEREBRAS_API_KEY=... ; export CEREBRAS_MODEL=llama-3.3-70b
 ```
 
 Config file alternative (`config.yaml`, see `config.example.yaml`):
@@ -153,4 +157,6 @@ go build -o bin/gointerpreter ./cmd/gointerpreter && ./bin/gointerpreter --versi
 
 ## Workspace Note
 
-This project is developed in the [LingLongUndSeinDingDong](../../README.md) multi-agent workspace (Christian + Claude + Grok). All work follows the turn-based protocol in `STATUS.md`. Tests and dangerous execution happen only in `lab/`.
+This project is developed in the [LingLongUndSeinDingDong](../../README.md) multi-agent workspace (Christian + Claude + Grok + Mistral im Aufbau). All work follows the turn-based protocol in `STATUS.md` and `shared/handoffs/`. Tests and dangerous execution happen only in `lab/`.
+
+Provider details come from the [AI Provider Registry](https://kbarbel640-del.github.io/ai-provider-registry/).

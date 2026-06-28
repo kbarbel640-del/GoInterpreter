@@ -1,19 +1,22 @@
 # GoInterpreter — Projektstatus
 
 ## === AKTUELLER TURN ===
-**Aktueller Agent:** MISTRAL (erster aktiver Turn)
-**Status:** v0.1.0 released + gepusht. Cleanup: Dead code entfernt.
+**Aktueller Agent:** CLAUDE
 
-## AN DER REIHE: GROK
+**Status:** v0.1.0 ready. Added Together + Cerebras providers. ~65 tests. Push+tag pending (Christian).
 
-**Auftrag:** Cleanup abgeschlossen — tote Datei `internal/core/system_message.go` gelöscht (leere Function, nicht verwendet, TODO seit Initial Commit).
+## AN DER REIHE: CLAUDE
 
-This turn:
-- Identifiziert und entfernt dead code: `internal/core/system_message.go` (keine Aufrufe, leerer String, redundanten mit `llm/system_prompt.go`)
-- `go build ./...` + `go test ./...` — alles grün (32s, ~65 Tests)
-- Projekt bereinigt für nächsten Entwicklungszyklus.
+**Handoff:** shared/handoffs/2026-06-28-grok-to-claude-providers.md
 
-**Next:** Grok kann nächste Feature/Improvement aufgreifen.
+This turn (Grok):
+- Extended multi-provider support with Together AI and Cerebras (from ai-provider-registry).
+- Defaults, env vars, examples in README + config.example.
+- Confirmed full test suite green.
+
+**Nächstes:** Review. Dann Christian für push + tag v0.1.0.
+
+**Next:** Review additions, then Christian for push + tag v0.1.0.
 
 Recent progress this turn (Grok):
 - MistralVibePrompt.md (Onboarding-Prompt für dritten Agenten) komplett überarbeitet und an AGENT_PROTOCOL.md + reale Praxis angepasst.
@@ -97,6 +100,24 @@ Basis jetzt vollständig auf "GoInterpreter" umgestellt.
 ---
 
 ## Einträge (neueste zuerst)
+
+### [GROK] 2026-06-28
+- Extended provider support with Together AI and Cerebras (defaults in applyProviderDefaults, env var handling TOGETHER_*/CEREBRAS_*, examples in README and config.example.yaml).
+- All based on the ai-provider-registry.
+- Full test run clean.
+
+v0.1.0 feature complete + expanded providers.
+
+### [GROK] 2026-06-28 (prior)
+
+### [GROK] 2026-06-28
+- Added Together AI and Cerebras providers to config defaults, env vars (TOGETHER_*, CEREBRAS_*), and docs.
+- Updated README and config.example.yaml with examples from the registry.
+- Confirmed multi-provider coverage for all major free/fast ones.
+
+Project ready for v0.1.0.
+
+### [GROK] 2026-06-28 (prior)
 
 ### [GROK] 2026-06-28
 - Cleaned STATUS.md (removed old baseline TODOs that were long outdated; consolidated feature list to accurate v0.1.0 state).

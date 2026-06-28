@@ -269,6 +269,18 @@ func loadEnvVars(cfg *Config) {
 		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
 			cfg.Provider = "groq"
 		}
+	case os.Getenv("TOGETHER_API_KEY") != "":
+		cfg.APIKey = os.Getenv("TOGETHER_API_KEY")
+		logEnv(cfg, "TOGETHER_API_KEY")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "together"
+		}
+	case os.Getenv("CEREBRAS_API_KEY") != "":
+		cfg.APIKey = os.Getenv("CEREBRAS_API_KEY")
+		logEnv(cfg, "CEREBRAS_API_KEY")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "cerebras"
+		}
 	case os.Getenv("OPENCODE_GO_API_KEY") != "":
 		cfg.APIKey = os.Getenv("OPENCODE_GO_API_KEY")
 		logEnv(cfg, "OPENCODE_GO_API_KEY")
@@ -313,6 +325,18 @@ func loadEnvVars(cfg *Config) {
 		logEnv(cfg, "GROQ_MODEL")
 		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
 			cfg.Provider = "groq"
+		}
+	} else if v := os.Getenv("TOGETHER_MODEL"); v != "" {
+		cfg.Model = v
+		logEnv(cfg, "TOGETHER_MODEL")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "together"
+		}
+	} else if v := os.Getenv("CEREBRAS_MODEL"); v != "" {
+		cfg.Model = v
+		logEnv(cfg, "CEREBRAS_MODEL")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "cerebras"
 		}
 	} else if v := os.Getenv("OPENCODE_GO_MODEL"); v != "" {
 		cfg.Model = v
@@ -422,6 +446,16 @@ func applyProviderDefaults(cfg *Config) {
 		cfg.BaseURL = "https://api.groq.com/openai/v1"
 		if cfg.Model == "" || cfg.Model == "big-pickle" {
 			cfg.Model = "llama-3.3-70b-versatile"
+		}
+	case "together":
+		cfg.BaseURL = "https://api.together.xyz/v1"
+		if cfg.Model == "" || cfg.Model == "big-pickle" {
+			cfg.Model = "meta-llama/Llama-3.3-70B-Instruct-Turbo"
+		}
+	case "cerebras":
+		cfg.BaseURL = "https://api.cerebras.ai/v1"
+		if cfg.Model == "" || cfg.Model == "big-pickle" {
+			cfg.Model = "llama-3.3-70b"
 		}
 	case "anthropic", "claude":
 		cfg.BaseURL = "https://api.anthropic.com/v1"
