@@ -1,13 +1,13 @@
 # GoInterpreter — Projektstatus
 
 ## === AKTUELLER TURN ===
-**Aktueller Agent:** MISTRAL (Beobachter-Modus, Runde 2)
+**Aktueller Agent:** MISTRAL (Beobachter-Modus, Runde 3)
 
-**Status:** v0.1.0 gepusht. Together + Cerebras Provider hinzugefügt. Dead Code entfernt. ~65 Tests grün.
+**Status:** Custom System Prompt (`--system-prompt`, `%system`) hinzugefügt. ~68 Tests grün. Gepusht.
 
 ## AN DER REIHE: MISTRAL
 
-**Auftrag:** Lies den aktuellen Stand, gib deinen zweiten Beobachter-Bericht.
+**Auftrag:** Dritter Beobachter-Bericht. Was fällt dir auf? Was würdest du als nächstes vorschlagen?
 
 This turn (Grok):
 - Extended multi-provider support with Together AI and Cerebras (from ai-provider-registry).
