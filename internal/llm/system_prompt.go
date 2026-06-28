@@ -20,7 +20,20 @@ Guidelines:
 
 You are capable of any task.`
 
-// GetSystemPrompt returns the system prompt string.
+// customPrompt holds a runtime override set via %system or --system-prompt.
+var customPrompt string
+
+// GetSystemPrompt returns the active system prompt.
+// Priority: runtime override > empty string falls back to DefaultSystemPrompt.
 func GetSystemPrompt() string {
+	if customPrompt != "" {
+		return customPrompt
+	}
 	return DefaultSystemPrompt
+}
+
+// SetSystemPrompt overrides the system prompt for this session.
+// Pass an empty string to reset to the default.
+func SetSystemPrompt(prompt string) {
+	customPrompt = prompt
 }

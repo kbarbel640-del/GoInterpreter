@@ -41,6 +41,9 @@ type Config struct {
 
 	// Auto-trim context when estimated tokens exceed this (0 = disabled)
 	MaxContextTokens int `yaml:"max_context_tokens"`
+
+	// Custom system prompt (empty = use built-in default)
+	SystemPrompt string `yaml:"system_prompt"`
 }
 
 // DefaultConfig returns the default configuration targeting Big Pickle.

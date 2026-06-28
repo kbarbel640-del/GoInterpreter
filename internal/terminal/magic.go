@@ -4,6 +4,8 @@ package terminal
 import (
 	"fmt"
 	"strings"
+
+	"github.com/kbarbel640-del/GoInterpreter/internal/llm"
 )
 
 // handleMagic processes a magic command and returns true if the REPL should exit.
@@ -18,20 +20,23 @@ func (r *REPL) handleMagic(input string) bool {
 	switch cmd {
 	case "help":
 		yellow.Println("Magic Commands:")
-		yellow.Printf("  %%help           - Show this help\n")
-		yellow.Printf("  %%reset          - Clear conversation history\n")
-		yellow.Printf("  %%history        - Show conversation history\n")
-		yellow.Printf("  %%context        - Show message count + token estimate\n")
-		yellow.Printf("  %%trim [N]       - Keep only last N messages (default 20)\n")
-		yellow.Printf("  %%verbose        - Toggle verbose API logging\n")
-		yellow.Printf("  %%glamour        - Toggle markdown rendering (current: %v)\n", r.renderer.Enabled())
-		yellow.Printf("  %%auto           - Toggle auto-run (skip permission prompts)\n")
-		yellow.Printf("  %%model          - Show current provider/model\n")
-		yellow.Printf("  %%model <name>   - Switch model for this session\n")
-		yellow.Printf("  %%tokens         - Show token usage so far\n")
-		yellow.Printf("  %%save [file]    - Save history to JSON (default history.json)\n")
-		yellow.Printf("  %%load [file]    - Load history from JSON\n")
-		yellow.Printf("  %%exit           - Exit interpreter\n")
+		yellow.Printf("  %%help             - Show this help\n")
+		yellow.Printf("  %%reset            - Clear conversation history\n")
+		yellow.Printf("  %%history          - Show conversation history\n")
+		yellow.Printf("  %%context          - Show message count + token estimate\n")
+		yellow.Printf("  %%trim [N]         - Keep only last N messages (default 20)\n")
+		yellow.Printf("  %%verbose          - Toggle verbose API logging\n")
+		yellow.Printf("  %%glamour          - Toggle markdown rendering (current: %v)\n", r.renderer.Enabled())
+		yellow.Printf("  %%auto             - Toggle auto-run (skip permission prompts)\n")
+		yellow.Printf("  %%model            - Show current provider/model\n")
+		yellow.Printf("  %%model <name>     - Switch model for this session\n")
+		yellow.Printf("  %%system           - Show current system prompt\n")
+		yellow.Printf("  %%system <prompt>  - Set custom system prompt for this session\n")
+		yellow.Printf("  %%system reset     - Reset system prompt to default\n")
+		yellow.Printf("  %%tokens           - Show token usage so far\n")
+		yellow.Printf("  %%save [file]      - Save history to JSON (default history.json)\n")
+		yellow.Printf("  %%load [file]      - Load history from JSON\n")
+		yellow.Printf("  %%exit             - Exit interpreter\n")
 
 	case "reset":
 		r.interp.Reset()
@@ -112,6 +117,23 @@ func (r *REPL) handleMagic(input string) bool {
 			cfg.Model = args[0]
 			r.interp.RebuildClient()
 			yellow.Printf("Model switched to: %s\n", cfg.Model)
+		}
+
+	case "system":
+		if len(args) == 0 {
+			current := llm.GetSystemPrompt()
+			if len(current) > 200 {
+				yellow.Printf("System prompt (first 200 chars):\n%s…\n", current[:200])
+			} else {
+				yellow.Printf("System prompt:\n%s\n", current)
+			}
+		} else if args[0] == "reset" {
+			llm.SetSystemPrompt("")
+			yellow.Println("System prompt reset to default.")
+		} else {
+			newPrompt := strings.Join(args, " ")
+			llm.SetSystemPrompt(newPrompt)
+			yellow.Printf("System prompt set to: %q\n", newPrompt)
 		}
 
 	case "tokens":

@@ -9,6 +9,7 @@ import (
 
 	"github.com/fatih/color"
 
+	"github.com/kbarbel640-del/GoInterpreter/internal/llm"
 	"github.com/kbarbel640-del/GoInterpreter/internal/terminal"
 	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
 )
@@ -18,15 +19,16 @@ var version = "0.1.0"
 func main() {
 	// CLI flags (override config)
 	var (
-		showVersion = flag.Bool("version", false, "Print version and exit")
-		provider    = flag.String("provider", "", "LLM provider (e.g. opencode, anthropic, mistral, groq)")
-		model       = flag.String("model", "", "Model name")
-		apiKey      = flag.String("api-key", "", "API key")
-		baseURL     = flag.String("base-url", "", "API base URL")
-		autoRun     = flag.Bool("auto-run", false, "Skip permission prompts (dangerous)")
-		safeMode    = flag.String("safe-mode", "", "Safe mode: off, ask, auto")
-		verbose     = flag.Bool("verbose", false, "Verbose logging")
-		maxTokens   = flag.Int("max-tokens", 0, "Max tokens")
+		showVersion  = flag.Bool("version", false, "Print version and exit")
+		provider     = flag.String("provider", "", "LLM provider (e.g. opencode, anthropic, mistral, groq)")
+		model        = flag.String("model", "", "Model name")
+		apiKey       = flag.String("api-key", "", "API key")
+		baseURL      = flag.String("base-url", "", "API base URL")
+		autoRun      = flag.Bool("auto-run", false, "Skip permission prompts (dangerous)")
+		safeMode     = flag.String("safe-mode", "", "Safe mode: off, ask, auto")
+		verbose      = flag.Bool("verbose", false, "Verbose logging")
+		maxTokens    = flag.Int("max-tokens", 0, "Max tokens")
+		systemPrompt = flag.String("system-prompt", "", "Override the system prompt for this session")
 	)
 
 	flag.Parse()
@@ -67,6 +69,12 @@ func main() {
 	}
 	if *maxTokens > 0 {
 		cfg.MaxTokens = *maxTokens
+	}
+	// System prompt: CLI flag wins over config file value.
+	if *systemPrompt != "" {
+		llm.SetSystemPrompt(*systemPrompt)
+	} else if cfg.SystemPrompt != "" {
+		llm.SetSystemPrompt(cfg.SystemPrompt)
 	}
 
 	// Banner
