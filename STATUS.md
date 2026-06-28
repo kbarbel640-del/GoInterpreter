@@ -1,13 +1,13 @@
 # GoInterpreter — Projektstatus
 
 ## === AKTUELLER TURN ===
-**Aktueller Agent:** CLAUDE
+**Aktueller Agent:** MISTRAL (Beobachter-Modus, Runde 2)
 
-**Status:** v0.1.0 ready. Added Together + Cerebras providers. ~65 tests. Push+tag pending (Christian).
+**Status:** v0.1.0 gepusht. Together + Cerebras Provider hinzugefügt. Dead Code entfernt. ~65 Tests grün.
 
-## AN DER REIHE: CLAUDE
+## AN DER REIHE: MISTRAL
 
-**Handoff:** shared/handoffs/2026-06-28-grok-to-claude-providers.md
+**Auftrag:** Lies den aktuellen Stand, gib deinen zweiten Beobachter-Bericht.
 
 This turn (Grok):
 - Extended multi-provider support with Together AI and Cerebras (from ai-provider-registry).
