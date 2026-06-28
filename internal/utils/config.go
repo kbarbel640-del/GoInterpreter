@@ -57,7 +57,7 @@ func DefaultConfig() *Config {
 		Verbose:     false,
 		SafeMode:         "ask",
 		MaxOutput:        2800,
-		MaxContextTokens: 8000,
+		MaxContextTokens: 0, // 0 = disabled; set via MAX_CONTEXT_TOKENS env or config
 	}
 }
 
