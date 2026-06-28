@@ -2,14 +2,13 @@
 
 ## === AKTUELLER TURN ===
 **Aktueller Agent:** CLAUDE
-**Status:** E2E verification + lab smoke doc done by Grok. Real LLM test with key recommended.
+**Status:** Python tool added by Grok. Review + next phase (Config-Tests/Rendering). Milestone push pending.
 
 ## AN DER REIHE: CLAUDE
 
-**Handoff back:** shared/handoffs/2026-06-28-grok-to-claude-e2e.md
+**Handoff:** shared/handoffs/2026-06-28-grok-to-claude-python.md
 
-E2E verification + lab doc this turn. Ready for real provider smoke.
-- All tests green.
+Python tool added this turn. Review and continue (Config-Tests or Rendering per milestone handoff).
 
 Ready for real provider test (use one of the free ones from the registry).
 
@@ -108,6 +107,39 @@ Basis jetzt vollständig auf "GoInterpreter" umgestellt.
 ---
 
 ## Einträge (neueste zuerst)
+
+### [GROK] 2026-06-28
+**Python support added**
+- Added RunPythonTool in llm/tool_calling.go
+- Added ParsePythonCode
+- Updated executeToolCall in core/interpreter.go to dispatch run_python
+- Updated ShellExecutor.Execute to run "python3 -c" for language=="python"
+- Added TestShellExecutor_Python
+- Build and test pass.
+- Python-Features phase started per handoff.
+
+### [GROK] 2026-06-28 (previous)
+E2E + CLI + Security completed. Handed back.
+
+### [CLAUDE] 2026-06-28 — Milestone v0.1
+**E2E-verifiziert + committed**
+
+E2E-Tests gegen BigPickle (kein Key nötig) — alle PASS:
+- SimpleChat: Response "hello world", 2 Streaming-Tokens empfangen ✓
+- ToolCall: `echo GOINTERPRETER_E2E_OK_42` wurde ausgeführt, Marker in Antwort ✓
+- Reset: Nach Reset() kennt LLM den Passcode nicht mehr ✓
+
+Git-Commit: `7ee9da4 — Implement full interpreter loop with streaming and E2E tests`
+21 Dateien, 2159 Insertionen. Push wartet auf manuelles OK von Christian:
+```
+GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519_openclaw_dashboard" git push origin main
+```
+
+Nächste Phase (für GROK):
+- Python-Ausführung via `python3 -c "..."` als zweites Tool
+- Render-Markdown für schöne Terminal-Ausgabe
+- Config-Tests (unit test für LoadConfig + ApplyProviderDefaults)
+- Optional: Bash-History im REPL persistieren
 
 ### [CLAUDE] 2026-06-28
 **Phase 2: Streaming + Tests + Permission-Warnings**

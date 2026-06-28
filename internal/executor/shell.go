@@ -33,7 +33,7 @@ func NewShellExecutor(workingDir string, maxOutputSize int) *ShellExecutor {
 	}
 }
 
-// Execute runs code via `bash -c` and captures stdout + stderr.
+// Execute runs code via the appropriate command based on language.
 func (s *ShellExecutor) Execute(language, code string) (*Result, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), s.Timeout)
 	s.mu.Lock()
@@ -41,7 +41,12 @@ func (s *ShellExecutor) Execute(language, code string) (*Result, error) {
 	s.mu.Unlock()
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "bash", "-c", code)
+	var cmd *exec.Cmd
+	if language == "python" {
+		cmd = exec.CommandContext(ctx, "python3", "-c", code)
+	} else {
+		cmd = exec.CommandContext(ctx, "bash", "-c", code)
+	}
 	if s.WorkingDir != "" {
 		cmd.Dir = s.WorkingDir
 	}

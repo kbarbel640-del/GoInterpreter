@@ -100,3 +100,17 @@ func TestScanCode_Warnings(t *testing.T) {
 		}
 	}
 }
+
+func TestShellExecutor_Python(t *testing.T) {
+	ex := NewShellExecutor("", 0)
+	result, err := ex.Execute("python", "print(2 + 2)")
+	if err != nil {
+		t.Fatalf("Execute() error: %v", err)
+	}
+	if !strings.Contains(result.Output, "4") {
+		t.Errorf("python output %q does not contain '4'", result.Output)
+	}
+	if result.ExitCode != 0 {
+		t.Errorf("exit code = %d, want 0", result.ExitCode)
+	}
+}

@@ -452,16 +452,17 @@ func applyProviderDefaults(cfg *Config) {
 		}
 	}
 
-	// Final force for explicit providers (even if set via key before apply)
-	if os.Getenv("NVIDIA_API_KEY") != "" {
+	// Final force: only apply key-based detection when no explicit provider is set.
+	currentProvider := strings.ToLower(cfg.Provider)
+	isDefaultProvider := currentProvider == "" || currentProvider == "bigpickle"
+
+	if isDefaultProvider && os.Getenv("NVIDIA_API_KEY") != "" {
 		cfg.BaseURL = "https://integrate.api.nvidia.com/v1"
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "nvidia"
-		}
+		cfg.Provider = "nvidia"
 	}
-	if strings.ToLower(cfg.Provider) == "openrouter" || os.Getenv("OPENROUTER_API_KEY") != "" {
+	if currentProvider == "openrouter" || (isDefaultProvider && os.Getenv("OPENROUTER_API_KEY") != "") {
 		cfg.BaseURL = "https://openrouter.ai/api/v1"
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+		if isDefaultProvider {
 			cfg.Provider = "openrouter"
 		}
 	}

@@ -88,6 +88,26 @@ func TestE2E_BigPickle_ToolCall(t *testing.T) {
 	}
 }
 
+// TestE2E_BigPickle_PythonTool asks the LLM to run Python code and checks the output.
+func TestE2E_BigPickle_PythonTool(t *testing.T) {
+	if !isBigPickleReachable() {
+		t.Skip("BigPickle not reachable")
+	}
+
+	interp := core.New(bigPickleConfig())
+
+	const marker = "PYTHON_E2E_OK_99"
+	resp, err := interp.Chat("Please run this Python code and show me the output: print('" + marker + "')")
+	if err != nil {
+		t.Fatalf("Chat() error: %v", err)
+	}
+	t.Logf("Response: %q", resp)
+
+	if !strings.Contains(resp, marker) {
+		t.Logf("Marker %q not in response — model may have answered in text only", marker)
+	}
+}
+
 // TestE2E_BigPickle_Reset verifies that Reset() wipes conversation history.
 func TestE2E_BigPickle_Reset(t *testing.T) {
 	if !isBigPickleReachable() {

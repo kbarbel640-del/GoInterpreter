@@ -142,22 +142,32 @@ func (i *Interpreter) readStream(ch <-chan llm.StreamChunk) (string, []llm.ToolC
 
 // executeToolCall runs a single tool call (with permission check + security scan).
 func (i *Interpreter) executeToolCall(call llm.ToolCall) (string, error) {
-	if call.Function.Name != "run_shell" {
+	var language, code string
+	var parseErr error
+
+	switch call.Function.Name {
+	case "run_shell":
+		language = "shell"
+		code, parseErr = llm.ParseToolCode(call)
+	case "run_python":
+		language = "python"
+		code, parseErr = llm.ParsePythonCode(call)
+	default:
 		return "", fmt.Errorf("unknown tool: %s", call.Function.Name)
 	}
 
-	code, err := llm.ParseToolCode(call)
-	if err != nil {
-		return "", err
+	if parseErr != nil {
+		return "", parseErr
 	}
 
-	warnings := executor.ScanCode("shell", code)
+	warnings := executor.ScanCode(language, code)
 
+	permLanguage := language
 	if !i.Config.AutoRun && i.Config.SafeMode != "off" {
 		if i.AskPermission == nil {
 			return "Execution denied (no permission handler configured).", nil
 		}
-		approved, err := i.AskPermission("shell", code, warnings)
+		approved, err := i.AskPermission(permLanguage, code, warnings)
 		if err != nil {
 			return "", fmt.Errorf("permission check: %w", err)
 		}
@@ -168,7 +178,7 @@ func (i *Interpreter) executeToolCall(call llm.ToolCall) (string, error) {
 		fmt.Printf("  ⚠ Security warnings (auto-run): %v\n", warnings)
 	}
 
-	result, err := i.Executor.Execute("shell", code)
+	result, err := i.Executor.Execute(language, code)
 	if err != nil {
 		return fmt.Sprintf("Execution failed: %v", err), nil
 	}
@@ -179,6 +189,12 @@ func (i *Interpreter) executeToolCall(call llm.ToolCall) (string, error) {
 // Reset clears the conversation history.
 func (i *Interpreter) Reset() {
 	i.Messages = i.Messages[:0]
+}
+
+// RebuildClient recreates the LLM client from the current Config.
+// Call this after changing Config.Model, Config.Provider, or Config.BaseURL at runtime.
+func (i *Interpreter) RebuildClient() {
+	i.LLMClient = llm.NewClient(i.Config)
 }
 
 // buildLLMMessages converts internal message history to the llm.Message format.
