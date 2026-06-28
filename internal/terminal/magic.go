@@ -21,11 +21,16 @@ func (r *REPL) handleMagic(input string) bool {
 		yellow.Printf("  %%help           - Show this help\n")
 		yellow.Printf("  %%reset          - Clear conversation history\n")
 		yellow.Printf("  %%history        - Show conversation history\n")
+		yellow.Printf("  %%context        - Show message count + token estimate\n")
+		yellow.Printf("  %%trim [N]       - Keep only last N messages (default 20)\n")
 		yellow.Printf("  %%verbose        - Toggle verbose API logging\n")
 		yellow.Printf("  %%glamour        - Toggle markdown rendering (current: %v)\n", r.renderer.Enabled())
 		yellow.Printf("  %%auto           - Toggle auto-run (skip permission prompts)\n")
 		yellow.Printf("  %%model          - Show current provider/model\n")
 		yellow.Printf("  %%model <name>   - Switch model for this session\n")
+		yellow.Printf("  %%tokens         - Show token usage so far\n")
+		yellow.Printf("  %%save [file]    - Save history to JSON (default history.json)\n")
+		yellow.Printf("  %%load [file]    - Load history from JSON\n")
 		yellow.Printf("  %%exit           - Exit interpreter\n")
 
 	case "reset":
@@ -55,6 +60,21 @@ func (r *REPL) handleMagic(input string) bool {
 				fmt.Printf("[%d] %s: %s\n", i+1, role, content)
 			}
 		}
+
+	case "context":
+		n := len(r.interp.Messages)
+		est := r.interp.EstimateTokens()
+		u, a, t := r.interp.ContextStats()
+		yellow.Printf("Messages : %d (user: %d, assistant: %d, tool: %d)\n", n, u, a, t)
+		yellow.Printf("~Tokens  : %d (estimate)\n", est)
+
+	case "trim":
+		keep := 20
+		if len(args) > 0 {
+			fmt.Sscan(args[0], &keep)
+		}
+		dropped := r.interp.TrimHistory(keep)
+		yellow.Printf("Trimmed %d messages (keeping last %d).\n", dropped, keep)
 
 	case "verbose":
 		r.interp.Config.Verbose = !r.interp.Config.Verbose
@@ -92,6 +112,32 @@ func (r *REPL) handleMagic(input string) bool {
 			cfg.Model = args[0]
 			r.interp.RebuildClient()
 			yellow.Printf("Model switched to: %s\n", cfg.Model)
+		}
+
+	case "tokens":
+		u := r.interp.TotalUsage
+		yellow.Printf("Prompt: %d | Completion: %d | Total: %d\n", u.PromptTokens, u.CompletionTokens, u.TotalTokens)
+
+	case "save":
+		path := "history.json"
+		if len(args) > 0 {
+			path = args[0]
+		}
+		if err := r.interp.SaveHistory(path); err != nil {
+			red.Printf("Save failed: %v\n", err)
+		} else {
+			yellow.Printf("History saved to %s\n", path)
+		}
+
+	case "load":
+		path := "history.json"
+		if len(args) > 0 {
+			path = args[0]
+		}
+		if err := r.interp.LoadHistory(path); err != nil {
+			red.Printf("Load failed: %v\n", err)
+		} else {
+			yellow.Printf("History loaded from %s (%d messages)\n", path, len(r.interp.Messages))
 		}
 
 	case "exit":
