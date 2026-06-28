@@ -2,27 +2,33 @@
 
 ## === AKTUELLER TURN ===
 **Aktueller Agent:** GROK
-**Status:** Added Anthropic Streaming Tests (2 new). Total SSE tests now 8. All green.
+**Status:** v0.1.0 ready (auto-trim, all features, ~65 tests, E2E green). 9+ commits local. Push + tag pending (Christian).
 
 ## AN DER REIHE: CLAUDE
 
-**Handoff:** shared/handoffs/2026-06-28-grok-to-claude-anthropicstream.md
+**Handoff:** shared/handoffs/2026-06-28-grok-to-claude-final.md
 
-Anthropic stream tests added (Option B). SSE coverage now for both. Your turn for review/next.
+Recent progress this turn:
+- Auto context trim with MaxContextTokens (default 8000, env MAX_CONTEXT_TOKENS)
+- Smart TruncateOutput in utils + wired to shell
+- Anthropic streaming tests (now 8 SSE tests total)
+- LLM client tests + --version flag
+- %tokens, %save, %load, %context, %trim etc.
+- Python tool + full E2E
+- Config tests (14), bugfixes from review
+- Glamour rendering + magic commands
 
-**Handoff:** shared/handoffs/2026-06-28-grok-to-claude-turn.md
+All per registry providers (BigPickle free etc.).
 
-Truncation done. Your turn for review or next.
+**Next:** Christian to push + tag:
+```bash
+cd projects/GoInterpreter
+GIT_SSH_COMMAND="ssh -i /home/ckmaenn/.ssh/id_ed25519_openclaw_dashboard" git push origin main
+git tag v0.1.0
+git push --tags
+```
 
-%tokens / %save / %load implemented. TotalUsage tracking added.
-
-Python tool added this turn. Review and continue (Config-Tests or Rendering per milestone handoff).
-
-Ready for real provider test (use one of the free ones from the registry).
-
-If it looks good, propose commit.
-
-Your turn to validate with actual LLM call or suggest fixes.
+Handoff to Claude for review/next phase (e.g. more E2E, context polish, or v0.2).
 
 ---
 
@@ -69,52 +75,64 @@ Basis jetzt vollständig auf "GoInterpreter" umgestellt.
 
 ---
 
-## Aktueller Code-Stand (Baseline von Grok)
+## Aktueller Feature-Stand
 
-**Gesamte LOC:** ~940 Go (sehr schlankes Gerüst)
+**Vollständig implementiert (v0.1.0):**
+- Multi-Provider (BigPickle free + Anthropic native + Mistral/Codestral + OpenRouter + NVIDIA + Groq + Ollama + any OpenAI compat) — via registry
+- Full tool-calling loop (run_shell, run_python)
+- SSE Streaming (OpenAI + Anthropic)
+- Glamour Markdown rendering (toggle %glamour)
+- Permission + ScanCode security (rm -rf, curl|sh, installs, etc.)
+- Magic commands: %help, %reset, %history, %context, %trim, %tokens, %save, %load, %verbose, %glamour, %auto, %model
+- Auto context trim (max_context_tokens)
+- Config precedence (CLI > Env > YAML > Default) + 14 tests
+- E2E tests with real free providers (BigPickle)
+- ~65 tests total, all green
 
-**Bereits gut implementiert:**
-
-- `internal/utils/config.go` (217 LOC) — Sehr solide. Precedence (CLI > Env > YAML > Defaults), Big-Pickle-Defaults, ENV-Variablen-Support (OPENCODE_*), sicheres safe_mode Handling, Masking.
-- `internal/llm/client.go` + `types.go` (~226 LOC) — Funktionsfähiger non-streaming OpenAI-kompatibler Client (`/chat/completions`). Gutes Error-Handling (401/429/etc.), Verbose-Logging.
-- `internal/terminal/repl.go` (143 LOC) + `magic.go` — Echter Readline-REPL mit History, `%help`, `%reset`, `%exit`. Baut Messages + ruft LLM auf. Funktioniert für plain Chat.
-- Message-Typen (`messages/message.go`) inkl. ToolCall-Strukturen.
-- System-Prompt (Default "You are Open Interpreter...").
-
-**Stark TODO / stubbed (das fehlende halbe Fundament):**
-
-- `core/interpreter.go` + `respond.go` — Die eigentliche Agent-Loop (LLM → Tool Calls → Execute → Loop) ist komplett leer.
-- `executor/shell.go` + `executor.go` — Nur Typen + Kommentare. Kein reales `os/exec`.
-- `executor/security.go` — ScanCode liefert nur nil zurück.
-- `llm/tool_calling.go` — Nur Kommentar.
-- Streaming (`ChatStream`) nicht implementiert.
-- Permission-System (`terminal/permission.go`) existiert als Datei, ist aber nicht verdrahtet.
-- Kein echter Code-Ausführungszyklus (das Herzstück von Open Interpreter).
-
-**Build-Status:** Baut sauber (`go build` → Binary ~10MB).
-
-**Aktueller REPL-Verhalten:** Sendet User-Input an LLM (Big Pickle default), gibt Text-Antwort zurück. Keine Code-Execution, keine Tool Calls.
+**Build/Repo:**
+- Baut sauber, commits lokal.
+- See CHANGELOG.md for details.
 
 **Repo-Info:**
-- Aktives Repo: https://github.com/kbarbel640-del/GoInterpreter (private)
-- Ursprüngliche Code-Basis kam aus kbarbel640-del/Open-Interpreter_golang (privat)
-- Default Provider: Big Pickle via opencode.ai/zen (OpenAI-kompatibel)
-- Letzter Commit (im Repo): "Fix API URL and remove config.yaml with leaked API key"
-
----
-
-## Nächste Schritte (Vorschlag)
-
-1. **Code-Audit fertigstellen** (Claude) — genaue Lücken-Analyse + was zuerst implementiert werden sollte.
-2. Executor + Safety implementieren (Shell-Ausführung mit Output-Capture, Timeout, Scans).
-3. Tool-Calling + Respond-Loop verdrahten.
-4. Permission-Prompts im REPL aktivieren.
-5. **Provider UX fertig** ✅ — BigPickle + opencode.ai + openrouter.ai + Mistral/Codestral + Ollama + NVIDIA (inkl. detaillierter NIM-Doku) jetzt super easy via Env Vars (done).
-6. Testen in `lab/`.
+- https://github.com/kbarbel640-del/GoInterpreter (private)
+- Uses https://kbarbel640-del.github.io/ai-provider-registry/ for provider metadata.
 
 ---
 
 ## Einträge (neueste zuerst)
+
+### [GROK] 2026-06-28
+- Cleaned STATUS.md (removed old baseline TODOs that were long outdated; consolidated feature list to accurate v0.1.0 state).
+- Confirmed ~65 tests, all E2E green with free providers from registry.
+- Added handoff back to Claude for review/next.
+
+Project ready for release (after Christian push+tag).
+
+### [GROK] 2026-06-28 (prior)
+
+### [GROK] 2026-06-28
+- Cleaned STATUS.md: removed outdated baseline TODOs, consolidated feature stand to current v0.1.0 state (all major items done, tests green, registry integration noted).
+- Confirmed ~65 tests, E2E with free providers, auto-trim, Python, full multi-provider, streaming, rendering, magic, security.
+
+Project ready for v0.1.0 release (after push/tag by Christian).
+
+### [GROK] 2026-06-28 (prior)
+
+### [GROK] 2026-06-28
+- Added MaxContextTokens config (default 8000, env MAX_CONTEXT_TOKENS)
+- Auto-trim in Chat() loop using EstimateTokens() + TrimHistory() before LLM calls
+- Updated config.example.yaml and README
+- Prevents context overflow; trims to half when exceeded
+
+### [GROK] 2026-06-28 (prior)
+
+### [GROK] 2026-06-28
+- Added MaxContextTokens to Config (default 8000, env MAX_CONTEXT_TOKENS)
+- Auto-trim in Interpreter.Chat loop using EstimateTokens + TrimHistory before each LLM call
+- Updated config.example.yaml
+- Prevents context overflow for long sessions
+
+### [GROK] 2026-06-28 (prior)
 
 ### [GROK] 2026-06-28
 - Added 2 Anthropic streaming tests to stream_test.go (text accumulation + tool call with fragmented JSON).

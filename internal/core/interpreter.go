@@ -55,6 +55,21 @@ func (i *Interpreter) Chat(userMessage string) (string, error) {
 
 	const maxIterations = 10
 	for iter := 0; iter < maxIterations; iter++ {
+		// Auto-trim context if over limit
+		if i.Config.MaxContextTokens > 0 {
+			est := i.EstimateTokens()
+			if est > i.Config.MaxContextTokens {
+				keep := 2
+				if len(i.Messages)/2 > keep {
+					keep = len(i.Messages) / 2
+				}
+				dropped := i.TrimHistory(keep)
+				if i.Config.Verbose {
+					fmt.Printf("  [context] trimmed %d messages (est %d > %d)\n", dropped, est, i.Config.MaxContextTokens)
+				}
+			}
+		}
+
 		llmMsgs := i.buildLLMMessages()
 
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)

@@ -38,6 +38,9 @@ type Config struct {
 	Verbose   bool   `yaml:"verbose"`
 	SafeMode  string `yaml:"safe_mode"` // "off", "ask", "auto"
 	MaxOutput int    `yaml:"max_output"`
+
+	// Auto-trim context when estimated tokens exceed this (0 = disabled)
+	MaxContextTokens int `yaml:"max_context_tokens"`
 }
 
 // DefaultConfig returns the default configuration targeting Big Pickle.
@@ -52,8 +55,9 @@ func DefaultConfig() *Config {
 		TopP:        1.0,
 		AutoRun:     false,
 		Verbose:     false,
-		SafeMode:    "ask",
-		MaxOutput:   2800,
+		SafeMode:         "ask",
+		MaxOutput:        2800,
+		MaxContextTokens: 8000,
 	}
 }
 
@@ -356,6 +360,12 @@ func loadEnvVars(cfg *Config) {
 	if v := os.Getenv("OPENCODE_SAFE_MODE"); v != "" {
 		cfg.SafeMode = v
 		logEnv(cfg, "OPENCODE_SAFE_MODE")
+	}
+	if v := os.Getenv("MAX_CONTEXT_TOKENS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.MaxContextTokens = n
+			logEnv(cfg, "MAX_CONTEXT_TOKENS")
+		}
 	}
 	if v := os.Getenv("VERBOSE"); v != "" {
 		cfg.Verbose = parseBool(v)

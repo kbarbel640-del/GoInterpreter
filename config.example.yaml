@@ -132,6 +132,9 @@ api_key: ""
 # Maximum tokens in LLM response
 max_tokens: 4096
 
+# Auto-trim history when estimated tokens exceed this (0 = disabled)
+max_context_tokens: 8000
+
 # Sampling temperature (0.0 = deterministic, 1.0 = creative)
 temperature: 0.7
 

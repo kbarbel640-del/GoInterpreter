@@ -60,6 +60,7 @@ ANTHROPIC_API_KEY=sk-ant-... ./bin/gointerpreter
 | `%context` | Message count + estimated token usage |
 | `%trim [N]` | Keep only last N messages (default: 20) |
 | `%tokens` | Total API token usage this session |
+| `%context` | Current messages + ~token estimate (auto-trim at 8000) |
 | `%verbose` | Toggle verbose API logging |
 | `%glamour` | Toggle markdown rendering vs. streaming |
 | `%auto` | Toggle auto-run (skip permission prompts) |
@@ -117,6 +118,7 @@ api_key: your-key
 safe_mode: ask      # off | ask | auto
 auto_run: false
 max_tokens: 4096
+max_context_tokens: 8000  # auto-trim if over
 ```
 
 **Source of truth for all providers:** https://kbarbel640-del.github.io/ai-provider-registry/
