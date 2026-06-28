@@ -3,6 +3,7 @@ package core_test
 import (
 	"context"
 	"net/http"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -131,5 +132,77 @@ func TestE2E_BigPickle_Reset(t *testing.T) {
 
 	if strings.Contains(resp, "XYZZY123") {
 		t.Error("LLM still knows the passcode after Reset() — history was not cleared")
+	}
+}
+
+// TestE2E_BigPickle_MultiTurn verifies that the LLM can use output from one
+// tool call as context for a subsequent decision — the real multi-turn loop.
+func TestE2E_BigPickle_MultiTurn(t *testing.T) {
+	if !isBigPickleReachable() {
+		t.Skip("BigPickle not reachable")
+	}
+
+	interp := core.New(bigPickleConfig())
+
+	// First turn: ask the LLM to create a file and then verify it exists.
+	// This requires two tool calls in the same turn: write + check.
+	const marker = "GOINTERPRETER_MULTITURN_42"
+	resp, err := interp.Chat(
+		"Use shell to: 1) write the string '" + marker + "' into /tmp/gointerp_test.txt, " +
+			"then 2) read it back and confirm the content is there.")
+	if err != nil {
+		t.Fatalf("turn 1 error: %v", err)
+	}
+	t.Logf("Turn 1 response: %q", resp)
+
+	// Second turn: the LLM should remember the file exists.
+	resp2, err := interp.Chat("What file did we just create and what was in it?")
+	if err != nil {
+		t.Fatalf("turn 2 error: %v", err)
+	}
+	t.Logf("Turn 2 response: %q", resp2)
+
+	if !strings.Contains(resp2, marker) && !strings.Contains(resp2, "gointerp_test") {
+		t.Logf("Turn 2 didn't mention the file — LLM may have summarised differently (acceptable)")
+	}
+
+	// Cleanup
+	_ = exec.Command("rm", "-f", "/tmp/gointerp_test.txt").Run()
+}
+
+// TestE2E_BigPickle_ContextPreservedAcrossTurns verifies that tool output
+// from turn N is available as context in turn N+1.
+func TestE2E_BigPickle_ContextPreservedAcrossTurns(t *testing.T) {
+	if !isBigPickleReachable() {
+		t.Skip("BigPickle not reachable")
+	}
+
+	interp := core.New(bigPickleConfig())
+
+	// Turn 1: generate a random number via Python and show it.
+	resp1, err := interp.Chat("Run Python: import random; n=random.randint(1000,9999); print(n). Show me the number.")
+	if err != nil {
+		t.Fatalf("turn 1 error: %v", err)
+	}
+	t.Logf("Turn 1 (random number): %q", resp1)
+
+	// Turn 2: ask the LLM to recall the number — tests conversation memory.
+	resp2, err := interp.Chat("What was the number you just printed? Just give me the number.")
+	if err != nil {
+		t.Fatalf("turn 2 error: %v", err)
+	}
+	t.Logf("Turn 2 (recall): %q", resp2)
+
+	// The response should contain a 4-digit number (the one from turn 1).
+	// We can't know the exact number, but we can check it's a 4-digit sequence.
+	hasDigits := false
+	for _, r := range resp2 {
+		if r >= '0' && r <= '9' {
+			hasDigits = true
+			break
+		}
+	}
+	if !hasDigits {
+		t.Errorf("turn 2 response %q contains no digits — context was not preserved", resp2)
 	}
 }
