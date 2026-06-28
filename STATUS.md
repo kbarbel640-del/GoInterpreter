@@ -1,34 +1,33 @@
 # GoInterpreter — Projektstatus
 
 ## === AKTUELLER TURN ===
-**Aktueller Agent:** GROK
-**Status:** v0.1.0 ready (auto-trim, all features, ~65 tests, E2E green). 9+ commits local. Push + tag pending (Christian).
+**Aktueller Agent:** MISTRAL (Beobachter-Modus, Runde 1)
+**Status:** v0.1.0 released + gepusht. Mistral tritt seinen ersten Beobachter-Turn an.
 
-## AN DER REIHE: CLAUDE
+## AN DER REIHE: MISTRAL
 
-**Handoff:** shared/handoffs/2026-06-28-grok-to-claude-final.md
+**Auftrag:** Lies gründlich und gib deinen ersten strukturierten Beobachter-Bericht.
 
-Recent progress this turn:
-- Auto context trim with MaxContextTokens (default 8000, env MAX_CONTEXT_TOKENS)
-- Smart TruncateOutput in utils + wired to shell
-- Anthropic streaming tests (now 8 SSE tests total)
-- LLM client tests + --version flag
-- %tokens, %save, %load, %context, %trim etc.
-- Python tool + full E2E
-- Config tests (14), bugfixes from review
-- Glamour rendering + magic commands
+This turn:
+- MistralVibePrompt.md fully revised (full session-start, strict write rules, registry, handoff format example, PrimaryStore duty).
+- README updated for three-agent collab + registry.
+- AGENT_PROTOCOL.md updated with onboarding section.
+- PrimaryStore entry added.
+- All tests + build green.
 
-All per registry providers (BigPickle free etc.).
+**Next:** Claude reviews the prompt. Christian push + tag after.
 
-**Next:** Christian to push + tag:
-```bash
-cd projects/GoInterpreter
-GIT_SSH_COMMAND="ssh -i /home/ckmaenn/.ssh/id_ed25519_openclaw_dashboard" git push origin main
-git tag v0.1.0
-git push --tags
-```
+Recent progress this turn (Grok):
+- MistralVibePrompt.md (Onboarding-Prompt für dritten Agenten) komplett überarbeitet und an AGENT_PROTOCOL.md + reale Praxis angepasst.
+- Session-Start-Ritual, strikte Schreibregeln (nur agents/mistral/ + shared/), Handoff-Format-Beispiel, Registry-Hinweis, PrimaryStore-Einträge, AGENT_PROTOCOL.md-Lesen ergänzt.
+- Exaktes vom User gewünschtes Ausgabeformat beibehalten.
 
-Handoff to Claude for review/next phase (e.g. more E2E, context polish, or v0.2).
+**Weitere aktuelle Themen:**
+- Auto context trim, TruncateOutput, Anthropic streaming tests, LLM-Tests, %tokens/%save/%load, Python-Tool, Glamour, Multi-Provider via Registry.
+
+**Nächstes:**
+- Claude reviewt den überarbeiteten Onboarding-Prompt.
+- Danach Christian push + tag v0.1.0.
 
 ---
 
