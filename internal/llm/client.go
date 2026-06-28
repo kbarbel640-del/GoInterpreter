@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -189,6 +190,7 @@ func (c *OpenAIClient) ChatStream(ctx context.Context, messages []Message, tools
 
 		scanner := bufio.NewScanner(httpResp.Body)
 		scanner.Buffer(make([]byte, 64*1024), 64*1024)
+		sawDone := false
 
 		for scanner.Scan() {
 			line := scanner.Text()
@@ -197,18 +199,24 @@ func (c *OpenAIClient) ChatStream(ctx context.Context, messages []Message, tools
 			}
 			data := strings.TrimPrefix(line, "data: ")
 			if data == "[DONE]" {
+				sawDone = true
+				// Collect tool calls in sorted index order so partial fills at any index work.
+				keys := make([]int, 0, len(toolMap))
+				for k := range toolMap {
+					keys = append(keys, k)
+				}
+				sort.Ints(keys)
 				var toolCalls []ToolCall
-				for i := 0; i < len(toolMap); i++ {
-					if tc, ok := toolMap[i]; ok {
-						toolCalls = append(toolCalls, ToolCall{
-							ID:   tc.id,
-							Type: tc.typ,
-							Function: ToolCallFn{
-								Name:      tc.name,
-								Arguments: tc.args.String(),
-							},
-						})
-					}
+				for _, k := range keys {
+					tc := toolMap[k]
+					toolCalls = append(toolCalls, ToolCall{
+						ID:   tc.id,
+						Type: tc.typ,
+						Function: ToolCallFn{
+							Name:      tc.name,
+							Arguments: tc.args.String(),
+						},
+					})
 				}
 				ch <- StreamChunk{Done: true, ToolCalls: toolCalls}
 				return
@@ -259,6 +267,8 @@ func (c *OpenAIClient) ChatStream(ctx context.Context, messages []Message, tools
 
 		if err := scanner.Err(); err != nil {
 			ch <- StreamChunk{Error: fmt.Errorf("reading stream: %w", err)}
+		} else if !sawDone {
+			ch <- StreamChunk{Error: fmt.Errorf("stream ended without [DONE] sentinel (truncated response)")}
 		}
 	}()
 
@@ -296,7 +306,7 @@ func (c *AnthropicClient) Chat(ctx context.Context, messages []Message, tools []
 		return nil, fmt.Errorf("reading response: %w", err)
 	}
 	if httpResp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("anthropic api error (%d): %s", httpResp.StatusCode, string(respBody))
+		return nil, classifyHTTPError(httpResp.StatusCode, respBody)
 	}
 
 	var anthroResp struct {
@@ -371,7 +381,7 @@ func (c *AnthropicClient) ChatStream(ctx context.Context, messages []Message, to
 	if httpResp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(httpResp.Body)
 		httpResp.Body.Close()
-		return nil, fmt.Errorf("anthropic api error (%d): %s", httpResp.StatusCode, string(b))
+		return nil, classifyHTTPError(httpResp.StatusCode, b)
 	}
 
 	ch := make(chan StreamChunk, 32)
@@ -441,18 +451,22 @@ func (c *AnthropicClient) ChatStream(ctx context.Context, messages []Message, to
 				}
 
 			case "message_stop":
+				keys := make([]int, 0, len(toolMap))
+				for k := range toolMap {
+					keys = append(keys, k)
+				}
+				sort.Ints(keys)
 				var toolCalls []ToolCall
-				for i := 0; i < len(toolMap); i++ {
-					if ta, ok := toolMap[i]; ok {
-						toolCalls = append(toolCalls, ToolCall{
-							ID:   ta.id,
-							Type: "function",
-							Function: ToolCallFn{
-								Name:      ta.name,
-								Arguments: ta.args.String(),
-							},
-						})
-					}
+				for _, k := range keys {
+					ta := toolMap[k]
+					toolCalls = append(toolCalls, ToolCall{
+						ID:   ta.id,
+						Type: "function",
+						Function: ToolCallFn{
+							Name:      ta.name,
+							Arguments: ta.args.String(),
+						},
+					})
 				}
 				ch <- StreamChunk{Done: true, ToolCalls: toolCalls}
 				return

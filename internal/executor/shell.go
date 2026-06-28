@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"sync"
 	"time"
+
+	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
 )
 
 const defaultTimeout = 60 * time.Second
@@ -39,7 +41,12 @@ func (s *ShellExecutor) Execute(language, code string) (*Result, error) {
 	s.mu.Lock()
 	s.cancel = cancel
 	s.mu.Unlock()
-	defer cancel()
+	defer func() {
+		cancel()
+		s.mu.Lock()
+		s.cancel = nil // mark as idle so Stop() doesn't double-fire stale cancel
+		s.mu.Unlock()
+	}()
 
 	var cmd *exec.Cmd
 	if language == "python" {
@@ -80,7 +87,7 @@ func (s *ShellExecutor) Execute(language, code string) (*Result, error) {
 	truncated := false
 
 	if len(out) > s.MaxOutputSize {
-		out = out[:s.MaxOutputSize] + "\n[...output truncated...]"
+		out = utils.TruncateOutput(out, s.MaxOutputSize)
 		truncated = true
 	}
 

@@ -3,7 +3,9 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -27,6 +29,7 @@ type Interpreter struct {
 	Messages      []messages.Message
 	AskPermission PermissionFunc  // nil = always deny (safe default)
 	OnToken       func(string)    // called for each streamed text token; nil = no streaming display
+	TotalUsage    llm.Usage
 }
 
 // New creates a ready-to-use Interpreter with default executor.
@@ -43,6 +46,8 @@ func New(cfg *utils.Config) *Interpreter {
 // It runs the tool-calling loop internally: LLM → execute → LLM → … → text.
 // If OnToken is set, text tokens are emitted to it in real-time (streaming).
 func (i *Interpreter) Chat(userMessage string) (string, error) {
+	// Snapshot length so we can roll back ALL messages added by this call on error.
+	savedLen := len(i.Messages)
 	i.Messages = append(i.Messages, messages.Message{
 		Role:    messages.RoleUser,
 		Content: userMessage,
@@ -57,9 +62,7 @@ func (i *Interpreter) Chat(userMessage string) (string, error) {
 		cancel()
 
 		if err != nil {
-			if iter == 0 {
-				i.Messages = i.Messages[:len(i.Messages)-1]
-			}
+			i.Messages = i.Messages[:savedLen] // roll back unconditionally
 			return "", err
 		}
 
@@ -114,6 +117,9 @@ func (i *Interpreter) doLLMCall(ctx context.Context, msgs []llm.Message) (string
 	if i.OnToken != nil && resp.Content != "" {
 		i.OnToken(resp.Content)
 	}
+	i.TotalUsage.PromptTokens += resp.Usage.PromptTokens
+	i.TotalUsage.CompletionTokens += resp.Usage.CompletionTokens
+	i.TotalUsage.TotalTokens += resp.Usage.TotalTokens
 	return resp.Content, resp.ToolCalls, nil
 }
 
@@ -134,6 +140,9 @@ func (i *Interpreter) readStream(ch <-chan llm.StreamChunk) (string, []llm.ToolC
 		}
 		if chunk.Done {
 			finalToolCalls = chunk.ToolCalls
+			i.TotalUsage.PromptTokens += chunk.Usage.PromptTokens
+			i.TotalUsage.CompletionTokens += chunk.Usage.CompletionTokens
+			i.TotalUsage.TotalTokens += chunk.Usage.TotalTokens
 		}
 	}
 
@@ -162,20 +171,25 @@ func (i *Interpreter) executeToolCall(call llm.ToolCall) (string, error) {
 
 	warnings := executor.ScanCode(language, code)
 
-	permLanguage := language
-	if !i.Config.AutoRun && i.Config.SafeMode != "off" {
+	// Always print warnings to stderr when bypassing the prompt.
+	if len(warnings) > 0 && (i.Config.AutoRun || i.Config.SafeMode == "off") {
+		fmt.Fprintf(os.Stderr, "  ⚠ Security warnings: %v\n", warnings)
+	}
+
+	// AutoRun suppresses the interactive prompt but still shows warnings (above).
+	// SafeMode="off" suppresses warnings but does NOT skip the prompt.
+	// Both flags are independent — the prompt is skipped only when AutoRun=true.
+	if !i.Config.AutoRun {
 		if i.AskPermission == nil {
 			return "Execution denied (no permission handler configured).", nil
 		}
-		approved, err := i.AskPermission(permLanguage, code, warnings)
+		approved, err := i.AskPermission(language, code, warnings)
 		if err != nil {
 			return "", fmt.Errorf("permission check: %w", err)
 		}
 		if !approved {
 			return "User denied execution.", nil
 		}
-	} else if len(warnings) > 0 && i.Config.Verbose {
-		fmt.Printf("  ⚠ Security warnings (auto-run): %v\n", warnings)
 	}
 
 	result, err := i.Executor.Execute(language, code)
@@ -262,4 +276,27 @@ func formatResult(r *executor.Result) string {
 		return "(no output)"
 	}
 	return sb.String()
+}
+
+// SaveHistory serializes the conversation to a JSON file.
+func (i *Interpreter) SaveHistory(path string) error {
+	data, err := json.MarshalIndent(i.Messages, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
+}
+
+// LoadHistory loads conversation from JSON file.
+func (i *Interpreter) LoadHistory(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var msgs []messages.Message
+	if err := json.Unmarshal(data, &msgs); err != nil {
+		return err
+	}
+	i.Messages = msgs
+	return nil
 }
