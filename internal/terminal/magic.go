@@ -20,7 +20,10 @@ func (r *REPL) handleMagic(input string) bool {
 		yellow.Println("Magic Commands:")
 		yellow.Printf("  %%help           - Show this help\n")
 		yellow.Printf("  %%reset          - Clear conversation history\n")
-		yellow.Printf("  %%verbose        - Toggle verbose logging\n")
+		yellow.Printf("  %%history        - Show conversation history\n")
+		yellow.Printf("  %%verbose        - Toggle verbose API logging\n")
+		yellow.Printf("  %%glamour        - Toggle markdown rendering (current: %v)\n", r.renderer.Enabled())
+		yellow.Printf("  %%auto           - Toggle auto-run (skip permission prompts)\n")
 		yellow.Printf("  %%model          - Show current provider/model\n")
 		yellow.Printf("  %%model <name>   - Switch model for this session\n")
 		yellow.Printf("  %%exit           - Exit interpreter\n")
@@ -29,12 +32,54 @@ func (r *REPL) handleMagic(input string) bool {
 		r.interp.Reset()
 		yellow.Println("Conversation history cleared.")
 
+	case "history":
+		msgs := r.interp.Messages
+		if len(msgs) == 0 {
+			yellow.Println("(no conversation history)")
+			break
+		}
+		for i, m := range msgs {
+			role := string(m.Role)
+			content := m.Content
+			if len(content) > 120 {
+				content = content[:120] + "…"
+			}
+			switch role {
+			case "user":
+				cyan.Printf("[%d] user: %s\n", i+1, content)
+			case "assistant":
+				green.Printf("[%d] assistant: %s\n", i+1, content)
+			case "tool":
+				dim.Printf("[%d] tool (call %s): %s\n", i+1, m.ToolCallID, content)
+			default:
+				fmt.Printf("[%d] %s: %s\n", i+1, role, content)
+			}
+		}
+
 	case "verbose":
 		r.interp.Config.Verbose = !r.interp.Config.Verbose
 		if r.interp.Config.Verbose {
 			yellow.Println("Verbose mode ON.")
 		} else {
 			yellow.Println("Verbose mode OFF.")
+		}
+
+	case "glamour":
+		on := r.renderer.Toggle()
+		r.configureDisplay() // rewire OnToken based on new state
+		if on {
+			yellow.Println("Markdown rendering ON (glamour).")
+		} else {
+			yellow.Println("Markdown rendering OFF (streaming mode).")
+		}
+
+	case "auto":
+		r.interp.Config.AutoRun = !r.interp.Config.AutoRun
+		if r.interp.Config.AutoRun {
+			yellow.Println("Auto-run ON — code will execute without prompts.")
+			warnColor.Println("  ⚠ Be careful: no permission checks!")
+		} else {
+			yellow.Println("Auto-run OFF — will ask before executing code.")
 		}
 
 	case "model":
@@ -45,7 +90,6 @@ func (r *REPL) handleMagic(input string) bool {
 			yellow.Printf("Base URL : %s\n", cfg.BaseURL)
 		} else {
 			cfg.Model = args[0]
-			// Rebuild LLM client with new model.
 			r.interp.RebuildClient()
 			yellow.Printf("Model switched to: %s\n", cfg.Model)
 		}

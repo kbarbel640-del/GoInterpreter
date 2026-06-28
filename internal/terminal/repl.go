@@ -18,12 +18,14 @@ var (
 	green  = color.New(color.FgGreen)
 	yellow = color.New(color.FgYellow)
 	red    = color.New(color.FgRed)
+	dim    = color.New(color.Faint)
 )
 
 // REPL is the Read-Eval-Print Loop for the interactive terminal.
 type REPL struct {
-	interp *core.Interpreter
-	rl     *readline.Instance
+	interp   *core.Interpreter
+	renderer *Renderer
+	rl       *readline.Instance
 }
 
 // NewREPL creates a new REPL backed by a fully wired Interpreter.
@@ -41,12 +43,27 @@ func NewREPL(cfg *utils.Config) (*REPL, error) {
 	interp := core.New(cfg)
 	interp.AskPermission = AskPermission
 
-	// Emit each streamed token in green immediately.
-	interp.OnToken = func(token string) {
-		green.Print(token)
+	r := &REPL{
+		interp:   interp,
+		renderer: NewRenderer(),
+		rl:       rl,
 	}
+	r.configureDisplay()
+	return r, nil
+}
 
-	return &REPL{interp: interp, rl: rl}, nil
+// configureDisplay wires the streaming/rendering mode based on renderer state.
+// Called once at start and again when %glamour toggles the mode.
+func (r *REPL) configureDisplay() {
+	if r.renderer.Enabled() {
+		// Glamour mode: buffer tokens silently, render complete markdown at end.
+		r.interp.OnToken = nil
+	} else {
+		// Streaming mode: print each token live in green.
+		r.interp.OnToken = func(token string) {
+			green.Print(token)
+		}
+	}
 }
 
 // Run starts the REPL loop. Blocks until the user exits.
@@ -85,15 +102,33 @@ func (r *REPL) Run() error {
 			continue
 		}
 
-		// Hand off to the interpreter (handles LLM + tool loop internally).
-		// OnToken already printed text incrementally in green; just add spacing.
-		fmt.Println() // blank line before response starts
-		_, err = r.interp.Chat(input)
+		r.runChat(input)
+	}
+}
+
+// runChat sends a message to the interpreter and displays the response.
+func (r *REPL) runChat(input string) {
+	fmt.Println()
+
+	if r.renderer.Enabled() {
+		// Glamour mode: show "thinking" indicator, then render full response.
+		dim.Print("  ⚙ thinking...")
+		resp, err := r.interp.Chat(input)
+		// Clear the indicator line.
+		fmt.Print("\r\033[K")
 		if err != nil {
-			fmt.Println() // close any partial line
 			red.Printf("Error: %v\n", err)
-			continue
+			return
 		}
-		fmt.Println() // blank line after response
+		fmt.Println(r.renderer.Render(resp))
+	} else {
+		// Streaming mode: OnToken prints tokens live, just add spacing.
+		_, err := r.interp.Chat(input)
+		if err != nil {
+			fmt.Println()
+			red.Printf("Error: %v\n", err)
+			return
+		}
+		fmt.Println()
 	}
 }
