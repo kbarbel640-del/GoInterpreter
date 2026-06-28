@@ -1,19 +1,129 @@
-# Open Interpreter (Go) — Configuration
+# GoInterpreter — Configuration
 # Copy to config.yaml and adjust values.
+#
+# This config is designed for easy switching between providers,
+# especially when using free tiers.
+#
+# Provider details come from the registry:
+# https://kbarbel640-del.github.io/ai-provider-registry/
+# (use llms.txt or registry.json for structured data)
 
 # =============================================================================
-# LLM Provider: Big Pickle via OpenCode Zen
+# Provider Selection (optional but recommended)
+# =============================================================================
+# provider: bigpickle     # Big Pickle (favorite)
+# provider: opencode      # opencode.ai (BigPickle backend) - see registry
+# provider: opencode-go   # opencode.ai/go specialized
+# provider: mistral       # Mistral / Codestral (https://docs.mistral.ai/api)
+# provider: ollama        # Local Ollama
+# provider: openrouter    # openrouter.ai
+# provider: groq          # Groq (fast inference)
+# provider: nvidia        # NVIDIA NIM (Free Tier via build.nvidia.com)
+
+# =============================================================================
+# LLM Connection (OpenAI-compatible)
 # =============================================================================
 
-# OpenCode Zen API endpoint (OpenAI-compatible)
-opencode_api_url: "https://opencode.ai/zen/v1"
+# Base URL for the API (most important field when switching)
+# Examples:
+#   opencode.ai     → https://opencode.ai/zen/v1
+#   openrouter.ai   → https://openrouter.ai/api/v1
+#   mistral         → https://api.mistral.ai/v1
+#   nvidia          → https://integrate.api.nvidia.com/v1
+#   ollama local    → http://localhost:11434/v1
+base_url: "https://opencode.ai/zen/v1"
 
-# Model name — "big-pickle" is the default from OpenCode Zen
+# Model to use
 model: "big-pickle"
 
-# API key (optional — depends on your OpenCode Zen setup)
-# Can also be set via OPENCODE_API_KEY environment variable.
+# API Key (Bearer token)
+# Recommended: use environment variables instead of putting keys in files!
 api_key: ""
+
+# =============================================================================
+# Recommended Environment Variables (easiest way to switch)
+# =============================================================================
+#
+# BigPickle (your favorite)
+#   export OPENCODE_API_KEY=xxx
+#   export OPENCODE_MODEL=big-pickle
+#
+# opencode.ai API (https://opencode.ai/zen)
+#   export OPENCODE_API_KEY=xxx
+#   export OPENCODE_MODEL=big-pickle
+#
+#   Free models (Pay-as-you-go, all Free as of June 2026 per 1M tokens):
+#     Model               | Input | Output | Cached Read | Cached Write
+#     Big Pickle          | Free  | Free   | Free        | -
+#     DeepSeek V4 Flash   | Free  | Free   | Free        | -
+#     MiMo-V2.5           | Free  | Free   | Free        | -
+#     North Mini Code     | Free  | Free   | Free        | -
+#     Nemotron 3 Ultra    | Free  | Free   | Free        | -
+#
+#   Get full list: curl https://opencode.ai/zen/v1/models
+#
+# openrouter.ai API (very flexible, many models)
+#   export OPENROUTER_API_KEY=sk-or-xxx
+#   export OPENROUTER_MODEL=anthropic/claude-3.5-sonnet
+#   # or: meta-llama/llama-3.1-70b-instruct, mistralai/codestral-22b, openai/gpt-4o etc.
+#   # Base URL: https://openrouter.ai/api/v1
+#
+# Mistral + Codestral (very often used)
+#   https://docs.mistral.ai/api
+#   export MISTRAL_API_KEY=xxx
+#   export MISTRAL_MODEL=codestral-latest
+#
+#   Popular models:
+#     codestral-latest          # Best for code generation (your frequent use)
+#     mistral-large-latest      # Strong general model
+#     pixtral-large-latest      # Vision capable
+#     ministral-8b-latest
+#
+#   Base URL: https://api.mistral.ai/v1
+#   Get models: curl https://api.mistral.ai/v1/models -H "Authorization: Bearer $MISTRAL_API_KEY"
+#
+# Ollama (local)
+#   export OLLAMA_MODEL=qwen2.5-coder:14b
+#   # or qwen2.5-coder:32b, deepseek-coder-v2, etc.
+#   # Base URL defaults to http://localhost:11434/v1
+#
+# Ollama Cloud
+#   export OLLAMA_API_URL=https://ollama.com/api
+#   export OLLAMA_MODEL=...
+#
+# NVIDIA API (NIM) – Free Tier via build.nvidia.com (nvapi-... keys)
+#   export NVIDIA_API_KEY=nvapi-...
+#   export NVIDIA_MODEL=meta/llama-3.3-70b-instruct
+#
+#   Popular free models (June 2026):
+#     meta/llama-3.3-70b-instruct
+#     meta/llama-3.1-8b-instruct
+#     qwen/qwen2.5-coder-32b-instruct
+#     mistralai/mixtral-8x7b-instruct
+#     deepseek-ai/deepseek-v4-flash
+#     meta/llama-3.2-11b-vision-instruct   (vision)
+#
+#   Base URL: https://integrate.api.nvidia.com/v1
+#   Rate limit: ~40 requests/min (free tier, no token costs)
+#   Fully OpenAI-compatible for /chat/completions + vision.
+#   Image generation uses separate proprietary endpoint (not supported here).
+
+# Groq (fast, free tier)
+#   export GROQ_API_KEY=gsk_...
+#   export GROQ_MODEL=llama-3.3-70b-versatile
+#   Base: https://api.groq.com/openai/v1
+
+# OpenCode Go (specialized models)
+#   export OPENCODE_GO_API_KEY=...
+#   export OPENCODE_GO_MODEL=deepseek-v4-pro
+#   Base: https://opencode.ai/zen/go/v1
+
+# Anthropic Claude (native support)
+#   export ANTHROPIC_API_KEY=sk-ant-...
+#   export ANTHROPIC_MODEL=claude-3.5-sonnet
+#   # or claude-3.5-haiku, claude-3-opus
+#   Base: https://api.anthropic.com/v1
+#   Note: Uses x-api-key header + anthropic-version (handled automatically)
 
 # =============================================================================
 # Generation Parameters

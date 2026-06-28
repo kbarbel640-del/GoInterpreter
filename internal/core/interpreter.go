@@ -1,38 +1,249 @@
 // Package core contains the main Interpreter struct and orchestration logic.
-// This is the equivalent of Python's core.py — it ties together LLM, executor,
-// and terminal components.
 package core
 
-// Interpreter holds the configuration and state for an Open Interpreter session.
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/kbarbel640-del/GoInterpreter/internal/executor"
+	"github.com/kbarbel640-del/GoInterpreter/internal/llm"
+	"github.com/kbarbel640-del/GoInterpreter/internal/messages"
+	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
+)
+
+// PermissionFunc is called before executing code.
+// warnings contains any security issues detected by ScanCode.
+// Returns true if the user approves execution.
+// Injected by the caller to avoid import cycles with the terminal package.
+type PermissionFunc func(language, code string, warnings []string) (bool, error)
+
+// Interpreter orchestrates the LLM ↔ executor loop.
 type Interpreter struct {
-	// TODO: Add fields:
-	// - LLM client (llm.Client interface)
-	// - Executor (executor.Executor interface)
-	// - SystemMessage string
-	// - Messages []messages.Message (conversation history)
-	// - AutoRun bool (skip permission prompts)
-	// - Model string
+	Config        *utils.Config
+	LLMClient     llm.Client
+	Executor      executor.Executor
+	Messages      []messages.Message
+	AskPermission PermissionFunc  // nil = always deny (safe default)
+	OnToken       func(string)    // called for each streamed text token; nil = no streaming display
 }
 
-// New creates a new Interpreter with default settings.
-func New() *Interpreter {
-	// TODO: Initialize with defaults (model, system message, etc.)
-	return &Interpreter{}
+// New creates a ready-to-use Interpreter with default executor.
+func New(cfg *utils.Config) *Interpreter {
+	return &Interpreter{
+		Config:    cfg,
+		LLMClient: llm.NewClient(cfg),
+		Executor:  executor.NewShellExecutor("", cfg.MaxOutput),
+		Messages:  make([]messages.Message, 0),
+	}
 }
 
-// Chat sends a user message and returns the assistant's response.
-// This is the main entry point for a single turn of conversation.
-func (i *Interpreter) Chat(userMessage string) error {
-	// TODO: Implement conversation loop:
-	// 1. Append user message to history
-	// 2. Send to LLM (with tool definitions)
-	// 3. If LLM returns tool call → execute via Executor
-	// 4. Append tool result to history
-	// 5. Loop back to step 2 until LLM returns final text
-	return nil
+// Chat processes one user turn and returns the final assistant text.
+// It runs the tool-calling loop internally: LLM → execute → LLM → … → text.
+// If OnToken is set, text tokens are emitted to it in real-time (streaming).
+func (i *Interpreter) Chat(userMessage string) (string, error) {
+	i.Messages = append(i.Messages, messages.Message{
+		Role:    messages.RoleUser,
+		Content: userMessage,
+	})
+
+	const maxIterations = 10
+	for iter := 0; iter < maxIterations; iter++ {
+		llmMsgs := i.buildLLMMessages()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+		text, toolCalls, err := i.doLLMCall(ctx, llmMsgs)
+		cancel()
+
+		if err != nil {
+			if iter == 0 {
+				i.Messages = i.Messages[:len(i.Messages)-1]
+			}
+			return "", err
+		}
+
+		// No tool calls → LLM is done, return the text.
+		if len(toolCalls) == 0 {
+			i.Messages = append(i.Messages, messages.Message{
+				Role:    messages.RoleAssistant,
+				Content: text,
+			})
+			return text, nil
+		}
+
+		// Store the assistant message that contains the tool call(s).
+		i.Messages = append(i.Messages, messages.Message{
+			Role:      messages.RoleAssistant,
+			Content:   text,
+			ToolCalls: convertToolCalls(toolCalls),
+		})
+
+		// Execute each tool call and append results.
+		for _, call := range toolCalls {
+			output, execErr := i.executeToolCall(call)
+			if execErr != nil {
+				output = fmt.Sprintf("Error: %v", execErr)
+			}
+			i.Messages = append(i.Messages, messages.Message{
+				Role:       messages.RoleTool,
+				Content:    output,
+				ToolCallID: call.ID,
+			})
+		}
+	}
+
+	return "", fmt.Errorf("interpreter loop exceeded %d iterations without a final answer", maxIterations)
+}
+
+// doLLMCall tries streaming first; falls back to non-streaming on error.
+// Returns (text, toolCalls, error). Text is emitted to OnToken incrementally.
+func (i *Interpreter) doLLMCall(ctx context.Context, msgs []llm.Message) (string, []llm.ToolCall, error) {
+	// Try streaming.
+	ch, streamErr := i.LLMClient.ChatStream(ctx, msgs, llm.DefaultTools)
+	if streamErr == nil {
+		return i.readStream(ch)
+	}
+
+	// Streaming unavailable — fall back to blocking Chat().
+	resp, err := i.LLMClient.Chat(ctx, msgs, llm.DefaultTools)
+	if err != nil {
+		return "", nil, err
+	}
+	// Emit via OnToken so the display behaviour is consistent.
+	if i.OnToken != nil && resp.Content != "" {
+		i.OnToken(resp.Content)
+	}
+	return resp.Content, resp.ToolCalls, nil
+}
+
+// readStream drains the streaming channel, calling OnToken for each text chunk.
+func (i *Interpreter) readStream(ch <-chan llm.StreamChunk) (string, []llm.ToolCall, error) {
+	var textBuf strings.Builder
+	var finalToolCalls []llm.ToolCall
+
+	for chunk := range ch {
+		if chunk.Error != nil {
+			return "", nil, chunk.Error
+		}
+		if chunk.Content != "" {
+			textBuf.WriteString(chunk.Content)
+			if i.OnToken != nil {
+				i.OnToken(chunk.Content)
+			}
+		}
+		if chunk.Done {
+			finalToolCalls = chunk.ToolCalls
+		}
+	}
+
+	return textBuf.String(), finalToolCalls, nil
+}
+
+// executeToolCall runs a single tool call (with permission check + security scan).
+func (i *Interpreter) executeToolCall(call llm.ToolCall) (string, error) {
+	if call.Function.Name != "run_shell" {
+		return "", fmt.Errorf("unknown tool: %s", call.Function.Name)
+	}
+
+	code, err := llm.ParseToolCode(call)
+	if err != nil {
+		return "", err
+	}
+
+	warnings := executor.ScanCode("shell", code)
+
+	if !i.Config.AutoRun && i.Config.SafeMode != "off" {
+		if i.AskPermission == nil {
+			return "Execution denied (no permission handler configured).", nil
+		}
+		approved, err := i.AskPermission("shell", code, warnings)
+		if err != nil {
+			return "", fmt.Errorf("permission check: %w", err)
+		}
+		if !approved {
+			return "User denied execution.", nil
+		}
+	} else if len(warnings) > 0 && i.Config.Verbose {
+		fmt.Printf("  ⚠ Security warnings (auto-run): %v\n", warnings)
+	}
+
+	result, err := i.Executor.Execute("shell", code)
+	if err != nil {
+		return fmt.Sprintf("Execution failed: %v", err), nil
+	}
+
+	return formatResult(result), nil
 }
 
 // Reset clears the conversation history.
 func (i *Interpreter) Reset() {
-	// TODO: Clear messages slice
+	i.Messages = i.Messages[:0]
+}
+
+// buildLLMMessages converts internal message history to the llm.Message format.
+func (i *Interpreter) buildLLMMessages() []llm.Message {
+	out := make([]llm.Message, 0, len(i.Messages)+1)
+	out = append(out, llm.Message{Role: "system", Content: llm.GetSystemPrompt()})
+
+	for _, m := range i.Messages {
+		msg := llm.Message{
+			Role:       string(m.Role),
+			Content:    m.Content,
+			ToolCallID: m.ToolCallID,
+		}
+		if len(m.ToolCalls) > 0 {
+			msg.ToolCalls = make([]llm.ToolCall, len(m.ToolCalls))
+			for j, tc := range m.ToolCalls {
+				msg.ToolCalls[j] = llm.ToolCall{
+					ID:   tc.ID,
+					Type: tc.Type,
+					Function: llm.ToolCallFn{
+						Name:      tc.Function.Name,
+						Arguments: tc.Function.Arguments,
+					},
+				}
+			}
+		}
+		out = append(out, msg)
+	}
+	return out
+}
+
+// convertToolCalls maps llm.ToolCall → messages.ToolCall for history storage.
+func convertToolCalls(calls []llm.ToolCall) []messages.ToolCall {
+	out := make([]messages.ToolCall, len(calls))
+	for i, c := range calls {
+		out[i] = messages.ToolCall{
+			ID:   c.ID,
+			Type: c.Type,
+			Function: messages.Function{
+				Name:      c.Function.Name,
+				Arguments: c.Function.Arguments,
+			},
+		}
+	}
+	return out
+}
+
+// formatResult combines stdout/stderr/exit-code into one string for the LLM.
+func formatResult(r *executor.Result) string {
+	var sb strings.Builder
+	if r.Output != "" {
+		sb.WriteString(r.Output)
+	}
+	if r.Error != "" {
+		if sb.Len() > 0 {
+			sb.WriteString("\n")
+		}
+		sb.WriteString("STDERR: ")
+		sb.WriteString(r.Error)
+	}
+	if r.ExitCode != 0 {
+		fmt.Fprintf(&sb, "\n[exit code %d]", r.ExitCode)
+	}
+	if sb.Len() == 0 {
+		return "(no output)"
+	}
+	return sb.String()
 }

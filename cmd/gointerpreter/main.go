@@ -1,0 +1,94 @@
+// Package main is the entry point for the GoInterpreter CLI.
+// It loads configuration and starts the terminal REPL.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+
+	"github.com/fatih/color"
+
+	"github.com/kbarbel640-del/GoInterpreter/internal/terminal"
+	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
+)
+
+func main() {
+	// CLI flags (override config)
+	var (
+		provider  = flag.String("provider", "", "LLM provider (e.g. opencode, anthropic, mistral, groq)")
+		model     = flag.String("model", "", "Model name")
+		apiKey    = flag.String("api-key", "", "API key")
+		baseURL   = flag.String("base-url", "", "API base URL")
+		autoRun   = flag.Bool("auto-run", false, "Skip permission prompts (dangerous)")
+		safeMode  = flag.String("safe-mode", "", "Safe mode: off, ask, auto")
+		verbose   = flag.Bool("verbose", false, "Verbose logging")
+		maxTokens = flag.Int("max-tokens", 0, "Max tokens")
+	)
+
+	flag.Parse()
+
+	// Load configuration (defaults → YAML → env vars)
+	cfg, err := utils.LoadConfig()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Apply CLI overrides
+	if *provider != "" {
+		cfg.Provider = *provider
+	}
+	if *model != "" {
+		cfg.Model = *model
+	}
+	if *apiKey != "" {
+		cfg.APIKey = *apiKey
+	}
+	if *baseURL != "" {
+		cfg.BaseURL = *baseURL
+	}
+	if *autoRun {
+		cfg.AutoRun = true
+	}
+	if *safeMode != "" {
+		cfg.SafeMode = *safeMode
+	}
+	if *verbose {
+		cfg.Verbose = true
+	}
+	if *maxTokens > 0 {
+		cfg.MaxTokens = *maxTokens
+	}
+
+	// Banner
+	color.New(color.FgCyan, color.Bold).Println("GoInterpreter v0.1.0")
+	fmt.Println("Type 'exit' or press Ctrl+D to quit. Try '%help' for magic commands.")
+	fmt.Println()
+
+	if cfg.Verbose {
+		fmt.Println("Config loaded:")
+		if cfg.Provider != "" {
+			fmt.Printf("  Provider: %s\n", cfg.Provider)
+		}
+		fmt.Printf("  Base URL: %s\n", cfg.BaseURL)
+		fmt.Printf("  Model:    %s\n", cfg.Model)
+		if cfg.APIKey != "" {
+			fmt.Printf("  API Key:  %s\n", utils.MaskAPIKey(cfg.APIKey))
+		}
+		fmt.Printf("  SafeMode: %s | MaxTokens: %d | Temp: %.1f\n",
+			cfg.SafeMode, cfg.MaxTokens, cfg.Temperature)
+		fmt.Println()
+	}
+
+	repl, err := terminal.NewREPL(cfg)
+	if err != nil {
+		color.Red("Error: %v\n", err)
+		os.Exit(1)
+	}
+
+	if err := repl.Run(); err != nil {
+		color.Red("Error: %v\n", err)
+		os.Exit(1)
+	}
+}

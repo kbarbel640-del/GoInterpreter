@@ -16,10 +16,17 @@ import (
 // Config holds all configuration for the interpreter.
 // Fields map to config.yaml keys (see config.example.yaml).
 type Config struct {
-	// LLM Provider
-	OpenCodeAPIURL string `yaml:"opencode_api_url"`
-	Model          string `yaml:"model"`
-	APIKey         string `yaml:"api_key"`
+	// LLM Provider selection (bigpickle, mistral, ollama, nvidia, etc.)
+	Provider string `yaml:"provider"`
+
+	// Base URL for the OpenAI-compatible API
+	BaseURL string `yaml:"base_url"`
+
+	// Model name (e.g. "big-pickle", "codestral-latest", "qwen2.5-coder:14b")
+	Model string `yaml:"model"`
+
+	// API key (Bearer token)
+	APIKey string `yaml:"api_key"`
 
 	// Generation Parameters
 	MaxTokens   int     `yaml:"max_tokens"`
@@ -36,16 +43,17 @@ type Config struct {
 // DefaultConfig returns the default configuration targeting Big Pickle.
 func DefaultConfig() *Config {
 	return &Config{
-		OpenCodeAPIURL: "https://opencode.ai/zen/v1",
-		Model:          "big-pickle",
-		APIKey:         "",
-		MaxTokens:      2000,
-		Temperature:    0.7,
-		TopP:           1.0,
-		AutoRun:        false,
-		Verbose:        false,
-		SafeMode:       "ask",
-		MaxOutput:      2800,
+		Provider:    "bigpickle",
+		BaseURL:     "https://opencode.ai/zen/v1",
+		Model:       "big-pickle",
+		APIKey:      "",
+		MaxTokens:   2000,
+		Temperature: 0.7,
+		TopP:        1.0,
+		AutoRun:     false,
+		Verbose:     false,
+		SafeMode:    "ask",
+		MaxOutput:   2800,
 	}
 }
 
@@ -71,6 +79,11 @@ func LoadConfig() (*Config, error) {
 		cfg.Verbose = parseBool(v)
 	}
 
+	// Provider from env early
+	if v := os.Getenv("PROVIDER"); v != "" {
+		cfg.Provider = v
+	}
+
 	// Try YAML files in order
 	loaded := false
 	for _, path := range configSearchPaths() {
@@ -94,6 +107,9 @@ func LoadConfig() (*Config, error) {
 
 	// Env vars override YAML
 	loadEnvVars(cfg)
+
+	// Final provider defaults (in case nothing was set)
+	applyProviderDefaults(cfg)
 
 	return cfg, nil
 }
@@ -139,6 +155,18 @@ func loadYAMLFile(path string, cfg *Config) error {
 		}
 	}
 
+	// Backward compatibility for old config keys
+	if v, ok := raw["opencode_api_url"]; ok {
+		if _, hasBase := raw["base_url"]; !hasBase {
+			raw["base_url"] = v
+		}
+	}
+	if _, ok := raw["provider"]; !ok {
+		if _, hasProvider := raw["provider"]; !hasProvider {
+			// leave empty, applyProviderDefaults will handle
+		}
+	}
+
 	// Re-marshal the fixed map, then unmarshal into the struct
 	fixed, err := yaml.Marshal(raw)
 	if err != nil {
@@ -152,40 +180,175 @@ func loadYAMLFile(path string, cfg *Config) error {
 }
 
 // loadEnvVars reads environment variables and overrides matching config fields.
+// Supports many providers for easy free-tier switching.
 func loadEnvVars(cfg *Config) {
-	if v := os.Getenv("OPENCODE_API_URL"); v != "" {
-		cfg.OpenCodeAPIURL = v
+	// === Base URL ===
+	if v := os.Getenv("BASE_URL"); v != "" {
+		cfg.BaseURL = v
+		logEnv(cfg, "BASE_URL")
+	} else if v := os.Getenv("OPENCODE_API_URL"); v != "" {
+		cfg.BaseURL = v
 		logEnv(cfg, "OPENCODE_API_URL")
+	} else if v := os.Getenv("MISTRAL_API_URL"); v != "" {
+		cfg.BaseURL = v
+		logEnv(cfg, "MISTRAL_API_URL")
+	} else if v := os.Getenv("OLLAMA_API_URL"); v != "" {
+		cfg.BaseURL = v
+		logEnv(cfg, "OLLAMA_API_URL")
+	} else if v := os.Getenv("NVIDIA_API_URL"); v != "" {
+		cfg.BaseURL = v
+		logEnv(cfg, "NVIDIA_API_URL")
+	} else if v := os.Getenv("OPENROUTER_API_URL"); v != "" {
+		cfg.BaseURL = v
+		logEnv(cfg, "OPENROUTER_API_URL")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "openrouter"
+		}
+	} else if v := os.Getenv("OPENCODE_API_URL"); v != "" {
+		cfg.BaseURL = v
+		logEnv(cfg, "OPENCODE_API_URL")
+	} else if v := os.Getenv("GROQ_API_URL"); v != "" {
+		cfg.BaseURL = v
+		logEnv(cfg, "GROQ_API_URL")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "groq"
+		}
+	} else if v := os.Getenv("OPENCODE_GO_API_URL"); v != "" {
+		cfg.BaseURL = v
+		logEnv(cfg, "OPENCODE_GO_API_URL")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "opencode-go"
+		}
+	} else if v := os.Getenv("ANTHROPIC_API_URL"); v != "" {
+		cfg.BaseURL = v
+		logEnv(cfg, "ANTHROPIC_API_URL")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "anthropic"
+		}
 	}
 
-	// API key: check OPENCODE_API_KEY, then OPENCODE_ZEN_KEY, then OPENAI_API_KEY
-	if v := os.Getenv("OPENCODE_API_KEY"); v != "" {
-		cfg.APIKey = v
+	// === API Key (many common names) ===
+	switch {
+	case os.Getenv("OPENCODE_API_KEY") != "":
+		cfg.APIKey = os.Getenv("OPENCODE_API_KEY")
 		logEnv(cfg, "OPENCODE_API_KEY")
-	} else if v := os.Getenv("OPENCODE_ZEN_KEY"); v != "" {
-		cfg.APIKey = v
-		logEnv(cfg, "OPENCODE_ZEN_KEY")
-	} else if v := os.Getenv("OPENAI_API_KEY"); v != "" {
-		cfg.APIKey = v
+	case os.Getenv("BIGPICKLE_API_KEY") != "":
+		cfg.APIKey = os.Getenv("BIGPICKLE_API_KEY")
+		logEnv(cfg, "BIGPICKLE_API_KEY")
+	case os.Getenv("MISTRAL_API_KEY") != "":
+		cfg.APIKey = os.Getenv("MISTRAL_API_KEY")
+		logEnv(cfg, "MISTRAL_API_KEY")
+	case os.Getenv("NVIDIA_API_KEY") != "":
+		cfg.APIKey = os.Getenv("NVIDIA_API_KEY")
+		logEnv(cfg, "NVIDIA_API_KEY")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "nvidia"
+		}
+		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
+			cfg.BaseURL = "https://integrate.api.nvidia.com/v1"
+		}
+	case os.Getenv("OPENROUTER_API_KEY") != "":
+		cfg.APIKey = os.Getenv("OPENROUTER_API_KEY")
+		logEnv(cfg, "OPENROUTER_API_KEY")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "openrouter"
+		}
+		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
+			cfg.BaseURL = "https://openrouter.ai/api/v1"
+		}
+	case os.Getenv("OPENAI_API_KEY") != "":
+		cfg.APIKey = os.Getenv("OPENAI_API_KEY")
 		logEnv(cfg, "OPENAI_API_KEY")
+	case os.Getenv("GROQ_API_KEY") != "":
+		cfg.APIKey = os.Getenv("GROQ_API_KEY")
+		logEnv(cfg, "GROQ_API_KEY")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "groq"
+		}
+	case os.Getenv("OPENCODE_GO_API_KEY") != "":
+		cfg.APIKey = os.Getenv("OPENCODE_GO_API_KEY")
+		logEnv(cfg, "OPENCODE_GO_API_KEY")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "opencode-go"
+		}
+	case os.Getenv("ANTHROPIC_API_KEY") != "":
+		cfg.APIKey = os.Getenv("ANTHROPIC_API_KEY")
+		logEnv(cfg, "ANTHROPIC_API_KEY")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "anthropic"
+		}
 	}
 
-	if v := os.Getenv("OPENCODE_MODEL"); v != "" {
+	// === Model ===
+	if v := os.Getenv("MODEL"); v != "" {
+		cfg.Model = v
+		logEnv(cfg, "MODEL")
+	} else if v := os.Getenv("OPENCODE_MODEL"); v != "" {
 		cfg.Model = v
 		logEnv(cfg, "OPENCODE_MODEL")
+	} else if v := os.Getenv("MISTRAL_MODEL"); v != "" {
+		cfg.Model = v
+		logEnv(cfg, "MISTRAL_MODEL")
+	} else if v := os.Getenv("OLLAMA_MODEL"); v != "" {
+		cfg.Model = v
+		logEnv(cfg, "OLLAMA_MODEL")
+	} else if v := os.Getenv("NVIDIA_MODEL"); v != "" {
+		cfg.Model = v
+		logEnv(cfg, "NVIDIA_MODEL")
+	} else if v := os.Getenv("OPENROUTER_MODEL"); v != "" {
+		cfg.Model = v
+		logEnv(cfg, "OPENROUTER_MODEL")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "openrouter"
+		}
+		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
+			cfg.BaseURL = "https://openrouter.ai/api/v1"
+		}
+	} else if v := os.Getenv("GROQ_MODEL"); v != "" {
+		cfg.Model = v
+		logEnv(cfg, "GROQ_MODEL")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "groq"
+		}
+	} else if v := os.Getenv("OPENCODE_GO_MODEL"); v != "" {
+		cfg.Model = v
+		logEnv(cfg, "OPENCODE_GO_MODEL")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "opencode-go"
+		}
+	} else if v := os.Getenv("ANTHROPIC_MODEL"); v != "" {
+		cfg.Model = v
+		logEnv(cfg, "ANTHROPIC_MODEL")
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "anthropic"
+		}
 	}
-	if v := os.Getenv("OPENCODE_MAX_TOKENS"); v != "" {
+
+	// === Other params (keep OPENCODE_* for compatibility) ===
+	if v := os.Getenv("MAX_TOKENS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.MaxTokens = n
+			logEnv(cfg, "MAX_TOKENS")
+		}
+	} else if v := os.Getenv("OPENCODE_MAX_TOKENS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			cfg.MaxTokens = n
 			logEnv(cfg, "OPENCODE_MAX_TOKENS")
 		}
 	}
-	if v := os.Getenv("OPENCODE_TEMPERATURE"); v != "" {
+
+	if v := os.Getenv("TEMPERATURE"); v != "" {
+		if f, err := strconv.ParseFloat(v, 64); err == nil {
+			cfg.Temperature = f
+			logEnv(cfg, "TEMPERATURE")
+		}
+	} else if v := os.Getenv("OPENCODE_TEMPERATURE"); v != "" {
 		if f, err := strconv.ParseFloat(v, 64); err == nil {
 			cfg.Temperature = f
 			logEnv(cfg, "OPENCODE_TEMPERATURE")
 		}
 	}
+
 	if v := os.Getenv("OPENCODE_AUTO_RUN"); v != "" {
 		cfg.AutoRun = parseBool(v)
 		logEnv(cfg, "OPENCODE_AUTO_RUN")
@@ -196,6 +359,111 @@ func loadEnvVars(cfg *Config) {
 	}
 	if v := os.Getenv("VERBOSE"); v != "" {
 		cfg.Verbose = parseBool(v)
+	}
+
+	// Apply smart provider defaults if not explicitly set
+	applyProviderDefaults(cfg)
+}
+
+// applyProviderDefaults sets sensible BaseURL + Model based on provider or detected usage.
+// This makes free-tier hopping (BigPickle/opencode <-> Mistral/Codestral <-> OpenRouter <-> Ollama <-> NVIDIA) painless.
+func applyProviderDefaults(cfg *Config) {
+	provider := strings.ToLower(cfg.Provider)
+	model := strings.ToLower(cfg.Model)
+
+	// 1. Provider-specific defaults (only fill if not already set)
+	switch provider {
+	case "bigpickle", "opencode":
+		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
+			cfg.BaseURL = "https://opencode.ai/zen/v1"
+		}
+		if cfg.Model == "" {
+			cfg.Model = "big-pickle"
+		}
+	case "mistral":
+		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
+			cfg.BaseURL = "https://api.mistral.ai/v1"
+		}
+		if cfg.Model == "" || cfg.Model == "big-pickle" {
+			cfg.Model = "codestral-latest"
+		}
+	case "ollama", "ollamacloud":
+		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
+			cfg.BaseURL = "http://localhost:11434/v1"
+		}
+	case "nvidia", "nim":
+		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
+			cfg.BaseURL = "https://integrate.api.nvidia.com/v1"
+		}
+		if cfg.Model == "" || cfg.Model == "big-pickle" {
+			cfg.Model = "meta/llama-3.3-70b-instruct"  // current strong free model
+		}
+	case "openrouter":
+		cfg.BaseURL = "https://openrouter.ai/api/v1"
+		if cfg.Model == "" || cfg.Model == "big-pickle" {
+			cfg.Model = "openai/gpt-4o" // popular default on OpenRouter
+		}
+	case "opencode-go":
+		cfg.BaseURL = "https://opencode.ai/zen/go/v1"
+		if cfg.Model == "" || cfg.Model == "big-pickle" {
+			cfg.Model = "deepseek-v4-pro" // example from registry
+		}
+	case "groq":
+		cfg.BaseURL = "https://api.groq.com/openai/v1"
+		if cfg.Model == "" || cfg.Model == "big-pickle" {
+			cfg.Model = "llama-3.3-70b-versatile"
+		}
+	case "anthropic", "claude":
+		cfg.BaseURL = "https://api.anthropic.com/v1"
+		if cfg.Model == "" || cfg.Model == "big-pickle" {
+			cfg.Model = "claude-3.5-sonnet"
+		}
+	}
+
+	// 2. Model-name based auto detection (strong hints override default BigPickle URL)
+	if strings.Contains(model, "codestral") || strings.Contains(model, "mistral") {
+		if cfg.BaseURL == "https://opencode.ai/zen/v1" || cfg.BaseURL == "" {
+			cfg.BaseURL = "https://api.mistral.ai/v1"
+			if cfg.Provider == "bigpickle" || cfg.Provider == "" {
+				cfg.Provider = "mistral"
+			}
+		}
+	} else if strings.Contains(model, "nvidia") || strings.HasPrefix(model, "meta/") || strings.HasPrefix(model, "mistralai/") || strings.HasPrefix(model, "qwen/") || strings.HasPrefix(model, "deepseek-ai/") {
+		if cfg.BaseURL == "https://opencode.ai/zen/v1" || cfg.BaseURL == "" {
+			cfg.BaseURL = "https://integrate.api.nvidia.com/v1"
+			if cfg.Provider == "bigpickle" || cfg.Provider == "" {
+				cfg.Provider = "nvidia"
+			}
+		}
+	} else if strings.Contains(model, ":") { // looks like ollama tag (qwen:14b)
+		if cfg.BaseURL == "https://opencode.ai/zen/v1" || cfg.BaseURL == "" {
+			cfg.BaseURL = "http://localhost:11434/v1"
+			if cfg.Provider == "bigpickle" || cfg.Provider == "" {
+				cfg.Provider = "ollama"
+			}
+		}
+	} else if strings.Contains(model, "/") {
+		// Many OpenRouter models use "vendor/model" format, e.g. "anthropic/claude-3.5-sonnet"
+		if cfg.BaseURL == "https://opencode.ai/zen/v1" || cfg.BaseURL == "" {
+			cfg.BaseURL = "https://openrouter.ai/api/v1"
+			if cfg.Provider == "bigpickle" || cfg.Provider == "" {
+				cfg.Provider = "openrouter"
+			}
+		}
+	}
+
+	// Final force for explicit providers (even if set via key before apply)
+	if os.Getenv("NVIDIA_API_KEY") != "" {
+		cfg.BaseURL = "https://integrate.api.nvidia.com/v1"
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "nvidia"
+		}
+	}
+	if strings.ToLower(cfg.Provider) == "openrouter" || os.Getenv("OPENROUTER_API_KEY") != "" {
+		cfg.BaseURL = "https://openrouter.ai/api/v1"
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+			cfg.Provider = "openrouter"
+		}
 	}
 }
 

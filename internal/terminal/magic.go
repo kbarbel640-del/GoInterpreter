@@ -3,34 +3,26 @@ package terminal
 
 import "strings"
 
-// errExit is a sentinel error used to signal the REPL loop to stop.
-type errExit struct{}
-
-func (errExit) Error() string { return "exit" }
-
-// handleMagic processes a magic command string and performs the associated action.
-// Returns true if the REPL should exit.
+// handleMagic processes a magic command and returns true if the REPL should exit.
 func (r *REPL) handleMagic(input string) bool {
-	cmd := strings.TrimPrefix(input, "%")
-	cmd = strings.TrimSpace(cmd)
-	cmd = strings.ToLower(cmd)
+	cmd := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(input, "%")))
 
 	switch cmd {
 	case "help":
 		yellow.Println("Magic Commands:")
-		yellow.Println("  %help  - Show this help")
-		yellow.Println("  %reset - Clear conversation history")
-		yellow.Println("  %exit  - Exit interpreter")
+		yellow.Printf("  %%help  - Show this help\n")
+		yellow.Printf("  %%reset - Clear conversation history\n")
+		yellow.Printf("  %%exit  - Exit interpreter\n")
 
 	case "reset":
-		r.Messages = r.Messages[:0]
+		r.interp.Reset()
 		yellow.Println("Conversation history cleared.")
 
 	case "exit":
 		return true
 
 	default:
-		red.Printf("Unknown magic command: %%%s (not implemented yet)\n", cmd)
+		red.Printf("Unknown magic command: %%%s\n", cmd)
 	}
 
 	return false

@@ -1,8 +1,10 @@
 // Package llm provides the LLM client interface and OpenAI-compatible implementation.
-// Default provider: Big Pickle via OpenCode Zen.
+// Supports providers via registry: https://kbarbel640-del.github.io/ai-provider-registry/
+// Includes native support for openai-style and anthropic (Claude).
 package llm
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,51 +14,73 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openinterpreter/openinterpreter-go/internal/utils"
+	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
 )
 
 // Client defines the interface for LLM communication.
 type Client interface {
 	// Chat sends messages and returns a complete response.
-	Chat(ctx context.Context, messages []Message) (*Response, error)
+	// Pass tools to enable tool/function calling; pass nil for plain chat.
+	Chat(ctx context.Context, messages []Message, tools []ToolDef) (*Response, error)
 
-	// ChatStream sends messages and streams response chunks via a channel.
-	ChatStream(ctx context.Context, messages []Message) (<-chan StreamChunk, error)
+	// ChatStream sends messages and streams response chunks.
+	// Each text token arrives as a StreamChunk with Content set.
+	// The final chunk has Done=true and may have ToolCalls set.
+	ChatStream(ctx context.Context, messages []Message, tools []ToolDef) (<-chan StreamChunk, error)
 }
 
 // OpenAIClient implements Client for OpenAI-compatible APIs (Big Pickle, GPT-4, etc.).
 type OpenAIClient struct {
 	config     *utils.Config
 	httpClient *http.Client
-	endpoint   string // full URL: baseURL + "/chat/completions"
+	endpoint   string
+}
+
+// AnthropicClient implements Client for the native Anthropic (Claude) API.
+type AnthropicClient struct {
+	config     *utils.Config
+	httpClient *http.Client
+	endpoint   string
 }
 
 // NewClient creates a new LLM client from the application config.
 func NewClient(cfg *utils.Config) Client {
-	baseURL := strings.TrimRight(cfg.OpenCodeAPIURL, "/")
-	return &OpenAIClient{
-		config:     cfg,
-		httpClient: &http.Client{Timeout: 60 * time.Second},
-		endpoint:   baseURL + "/chat/completions",
+	provider := strings.ToLower(cfg.Provider)
+	baseURL := strings.TrimRight(cfg.BaseURL, "/")
+
+	switch provider {
+	case "anthropic", "claude":
+		return &AnthropicClient{
+			config:     cfg,
+			httpClient: &http.Client{Timeout: 120 * time.Second},
+			endpoint:   baseURL + "/messages",
+		}
+	default:
+		return &OpenAIClient{
+			config:     cfg,
+			httpClient: &http.Client{Timeout: 120 * time.Second},
+			endpoint:   baseURL + "/chat/completions",
+		}
 	}
 }
 
-// Chat sends a non-streaming chat completion request.
-func (c *OpenAIClient) Chat(ctx context.Context, messages []Message) (*Response, error) {
+// ── OpenAI non-streaming ──────────────────────────────────────────────────────
+
+func (c *OpenAIClient) Chat(ctx context.Context, messages []Message, tools []ToolDef) (*Response, error) {
 	req := ChatRequest{
 		Model:       c.config.Model,
 		Messages:    messages,
 		MaxTokens:   c.config.MaxTokens,
 		Temperature: c.config.Temperature,
 		TopP:        c.config.TopP,
-		Stream:      false,
+	}
+	if len(tools) > 0 {
+		req.Tools = tools
+		req.ToolChoice = "auto"
 	}
 
 	if c.config.Verbose {
-		fmt.Printf("  → Calling %s API...\n", c.config.Model)
-		fmt.Printf("    Model: %s\n", c.config.Model)
-		fmt.Printf("    Messages: %d\n", len(messages))
-		fmt.Printf("    Tokens: max %d\n", c.config.MaxTokens)
+		fmt.Printf("  → [OpenAI] %s | msgs: %d | tools: %d\n", c.config.Model, len(messages), len(tools))
 	}
 
 	body, err := json.Marshal(req)
@@ -68,7 +92,6 @@ func (c *OpenAIClient) Chat(ctx context.Context, messages []Message) (*Response,
 	if err != nil {
 		return nil, fmt.Errorf("creating request: %w", err)
 	}
-
 	httpReq.Header.Set("Content-Type", "application/json")
 	if c.config.APIKey != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+c.config.APIKey)
@@ -84,8 +107,6 @@ func (c *OpenAIClient) Chat(ctx context.Context, messages []Message) (*Response,
 	if err != nil {
 		return nil, fmt.Errorf("reading response: %w", err)
 	}
-
-	// Handle HTTP errors
 	if httpResp.StatusCode != http.StatusOK {
 		return nil, classifyHTTPError(httpResp.StatusCode, respBody)
 	}
@@ -94,57 +115,454 @@ func (c *OpenAIClient) Chat(ctx context.Context, messages []Message) (*Response,
 	if err := json.Unmarshal(respBody, &chatResp); err != nil {
 		return nil, fmt.Errorf("invalid API response: %w", err)
 	}
-
-	// Check for API-level error in response body
 	if chatResp.Error != nil {
 		return nil, fmt.Errorf("API error: %s", chatResp.Error.Message)
 	}
-
 	if len(chatResp.Choices) == 0 {
-		return nil, fmt.Errorf("API returned empty response (no choices)")
+		return nil, fmt.Errorf("API returned empty response")
 	}
 
-	result := &Response{
-		Content:      chatResp.Choices[0].Message.Content,
-		FinishReason: chatResp.Choices[0].FinishReason,
+	choice := chatResp.Choices[0]
+	return &Response{
+		Content:      choice.Message.Content,
+		FinishReason: choice.FinishReason,
+		ToolCalls:    choice.Message.ToolCalls,
 		Usage:        chatResp.Usage,
+	}, nil
+}
+
+// ── OpenAI streaming (SSE) ────────────────────────────────────────────────────
+
+func (c *OpenAIClient) ChatStream(ctx context.Context, messages []Message, tools []ToolDef) (<-chan StreamChunk, error) {
+	req := ChatRequest{
+		Model:       c.config.Model,
+		Messages:    messages,
+		MaxTokens:   c.config.MaxTokens,
+		Temperature: c.config.Temperature,
+		TopP:        c.config.TopP,
+		Stream:      true,
 	}
+	if len(tools) > 0 {
+		req.Tools = tools
+		req.ToolChoice = "auto"
+	}
+
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("marshaling request: %w", err)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("creating request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "text/event-stream")
+	if c.config.APIKey != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+c.config.APIKey)
+	}
+
+	httpResp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("connection failed: %w", err)
+	}
+	if httpResp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(httpResp.Body)
+		httpResp.Body.Close()
+		return nil, classifyHTTPError(httpResp.StatusCode, b)
+	}
+
+	ch := make(chan StreamChunk, 32)
+
+	go func() {
+		defer close(ch)
+		defer httpResp.Body.Close()
+
+		// Accumulate tool call arguments by streaming index.
+		type accumTC struct {
+			id   string
+			typ  string
+			name string
+			args strings.Builder
+		}
+		toolMap := map[int]*accumTC{}
+
+		scanner := bufio.NewScanner(httpResp.Body)
+		scanner.Buffer(make([]byte, 64*1024), 64*1024)
+
+		for scanner.Scan() {
+			line := scanner.Text()
+			if !strings.HasPrefix(line, "data: ") {
+				continue
+			}
+			data := strings.TrimPrefix(line, "data: ")
+			if data == "[DONE]" {
+				var toolCalls []ToolCall
+				for i := 0; i < len(toolMap); i++ {
+					if tc, ok := toolMap[i]; ok {
+						toolCalls = append(toolCalls, ToolCall{
+							ID:   tc.id,
+							Type: tc.typ,
+							Function: ToolCallFn{
+								Name:      tc.name,
+								Arguments: tc.args.String(),
+							},
+						})
+					}
+				}
+				ch <- StreamChunk{Done: true, ToolCalls: toolCalls}
+				return
+			}
+
+			var chunk struct {
+				Choices []struct {
+					Delta struct {
+						Content   string `json:"content"`
+						ToolCalls []struct {
+							Index    int    `json:"index"`
+							ID       string `json:"id"`
+							Type     string `json:"type"`
+							Function struct {
+								Name      string `json:"name"`
+								Arguments string `json:"arguments"`
+							} `json:"function"`
+						} `json:"tool_calls"`
+					} `json:"delta"`
+				} `json:"choices"`
+			}
+			if err := json.Unmarshal([]byte(data), &chunk); err != nil || len(chunk.Choices) == 0 {
+				continue
+			}
+
+			delta := chunk.Choices[0].Delta
+			if delta.Content != "" {
+				ch <- StreamChunk{Content: delta.Content}
+			}
+
+			for _, tc := range delta.ToolCalls {
+				if _, exists := toolMap[tc.Index]; !exists {
+					toolMap[tc.Index] = &accumTC{id: tc.ID, typ: tc.Type, name: tc.Function.Name}
+				}
+				a := toolMap[tc.Index]
+				if tc.ID != "" {
+					a.id = tc.ID
+				}
+				if tc.Type != "" {
+					a.typ = tc.Type
+				}
+				if tc.Function.Name != "" {
+					a.name = tc.Function.Name
+				}
+				a.args.WriteString(tc.Function.Arguments)
+			}
+		}
+
+		if err := scanner.Err(); err != nil {
+			ch <- StreamChunk{Error: fmt.Errorf("reading stream: %w", err)}
+		}
+	}()
+
+	return ch, nil
+}
+
+// ── Anthropic non-streaming ───────────────────────────────────────────────────
+
+func (c *AnthropicClient) Chat(ctx context.Context, messages []Message, tools []ToolDef) (*Response, error) {
+	reqBody, _ := buildAnthropicRequest(c.config, messages, tools, false)
 
 	if c.config.Verbose {
-		fmt.Printf("  ← Response received (%d tokens)\n", chatResp.Usage.CompletionTokens)
+		fmt.Printf("  → [Anthropic] %s | msgs: %d | tools: %d\n", c.config.Model, len(messages)-countSystem(messages), len(tools))
 	}
 
-	return result, nil
+	body, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, fmt.Errorf("marshaling request: %w", err)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("creating request: %w", err)
+	}
+	setAnthropicHeaders(httpReq, c.config.APIKey)
+
+	httpResp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("connection failed: %w", err)
+	}
+	defer httpResp.Body.Close()
+
+	respBody, err := io.ReadAll(httpResp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("reading response: %w", err)
+	}
+	if httpResp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("anthropic api error (%d): %s", httpResp.StatusCode, string(respBody))
+	}
+
+	var anthroResp struct {
+		Content []struct {
+			Type  string          `json:"type"`
+			Text  string          `json:"text,omitempty"`
+			ID    string          `json:"id,omitempty"`
+			Name  string          `json:"name,omitempty"`
+			Input json.RawMessage `json:"input,omitempty"`
+		} `json:"content"`
+		StopReason string `json:"stop_reason"`
+		Usage      struct {
+			InputTokens  int `json:"input_tokens"`
+			OutputTokens int `json:"output_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(respBody, &anthroResp); err != nil {
+		return nil, fmt.Errorf("invalid response: %w", err)
+	}
+
+	var textContent string
+	var toolCalls []ToolCall
+	for _, block := range anthroResp.Content {
+		switch block.Type {
+		case "text":
+			textContent += block.Text
+		case "tool_use":
+			toolCalls = append(toolCalls, ToolCall{
+				ID:   block.ID,
+				Type: "function",
+				Function: ToolCallFn{
+					Name:      block.Name,
+					Arguments: string(block.Input),
+				},
+			})
+		}
+	}
+
+	return &Response{
+		Content:      textContent,
+		FinishReason: anthroResp.StopReason,
+		ToolCalls:    toolCalls,
+		Usage: Usage{
+			PromptTokens:     anthroResp.Usage.InputTokens,
+			CompletionTokens: anthroResp.Usage.OutputTokens,
+			TotalTokens:      anthroResp.Usage.InputTokens + anthroResp.Usage.OutputTokens,
+		},
+	}, nil
 }
 
-// ChatStream sends a streaming chat completion request.
-// Not yet implemented — returns an error.
-func (c *OpenAIClient) ChatStream(ctx context.Context, messages []Message) (<-chan StreamChunk, error) {
-	return nil, fmt.Errorf("streaming not implemented yet")
+// ── Anthropic streaming (SSE) ─────────────────────────────────────────────────
+
+func (c *AnthropicClient) ChatStream(ctx context.Context, messages []Message, tools []ToolDef) (<-chan StreamChunk, error) {
+	reqBody, _ := buildAnthropicRequest(c.config, messages, tools, true)
+
+	body, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, fmt.Errorf("marshaling request: %w", err)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("creating request: %w", err)
+	}
+	setAnthropicHeaders(httpReq, c.config.APIKey)
+	httpReq.Header.Set("Accept", "text/event-stream")
+
+	httpResp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("connection failed: %w", err)
+	}
+	if httpResp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(httpResp.Body)
+		httpResp.Body.Close()
+		return nil, fmt.Errorf("anthropic api error (%d): %s", httpResp.StatusCode, string(b))
+	}
+
+	ch := make(chan StreamChunk, 32)
+
+	go func() {
+		defer close(ch)
+		defer httpResp.Body.Close()
+
+		// Accumulate tool inputs by content block index.
+		type accumTool struct {
+			id   string
+			name string
+			args strings.Builder
+		}
+		toolMap := map[int]*accumTool{}
+
+		scanner := bufio.NewScanner(httpResp.Body)
+		scanner.Buffer(make([]byte, 64*1024), 64*1024)
+
+		for scanner.Scan() {
+			line := scanner.Text()
+
+			// Skip event-type lines, only process data lines.
+			if strings.HasPrefix(line, "event: ") || line == "" {
+				continue
+			}
+			if !strings.HasPrefix(line, "data: ") {
+				continue
+			}
+
+			data := strings.TrimPrefix(line, "data: ")
+
+			var ev map[string]interface{}
+			if err := json.Unmarshal([]byte(data), &ev); err != nil {
+				continue
+			}
+
+			eventType, _ := ev["type"].(string)
+			switch eventType {
+
+			case "content_block_start":
+				idx := int(jsonFloat(ev, "index"))
+				block, _ := ev["content_block"].(map[string]interface{})
+				blockType, _ := block["type"].(string)
+				if blockType == "tool_use" {
+					toolMap[idx] = &accumTool{
+						id:   jsonStr(block, "id"),
+						name: jsonStr(block, "name"),
+					}
+				}
+
+			case "content_block_delta":
+				idx := int(jsonFloat(ev, "index"))
+				delta, _ := ev["delta"].(map[string]interface{})
+				deltaType, _ := delta["type"].(string)
+				switch deltaType {
+				case "text_delta":
+					text := jsonStr(delta, "text")
+					if text != "" {
+						ch <- StreamChunk{Content: text}
+					}
+				case "input_json_delta":
+					partial := jsonStr(delta, "partial_json")
+					if ta, ok := toolMap[idx]; ok {
+						ta.args.WriteString(partial)
+					}
+				}
+
+			case "message_stop":
+				var toolCalls []ToolCall
+				for i := 0; i < len(toolMap); i++ {
+					if ta, ok := toolMap[i]; ok {
+						toolCalls = append(toolCalls, ToolCall{
+							ID:   ta.id,
+							Type: "function",
+							Function: ToolCallFn{
+								Name:      ta.name,
+								Arguments: ta.args.String(),
+							},
+						})
+					}
+				}
+				ch <- StreamChunk{Done: true, ToolCalls: toolCalls}
+				return
+			}
+		}
+
+		if err := scanner.Err(); err != nil {
+			ch <- StreamChunk{Error: fmt.Errorf("reading stream: %w", err)}
+		}
+	}()
+
+	return ch, nil
 }
 
-// classifyHTTPError returns a user-friendly error for common HTTP status codes.
+// ── Shared Anthropic helpers ──────────────────────────────────────────────────
+
+// buildAnthropicRequest converts messages + tools into the Anthropic API request body.
+// Returns the request map and the extracted system prompt (for logging only).
+func buildAnthropicRequest(cfg *utils.Config, messages []Message, tools []ToolDef, stream bool) (map[string]interface{}, string) {
+	var system string
+	var anthroMsgs []map[string]interface{}
+
+	for _, m := range messages {
+		if m.Role == "system" {
+			system = m.Content
+			continue
+		}
+		if m.Role == "tool" {
+			anthroMsgs = append(anthroMsgs, map[string]interface{}{
+				"role": "user",
+				"content": []map[string]interface{}{
+					{
+						"type":        "tool_result",
+						"tool_use_id": m.ToolCallID,
+						"content":     m.Content,
+					},
+				},
+			})
+			continue
+		}
+		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+			blocks := []map[string]interface{}{}
+			if m.Content != "" {
+				blocks = append(blocks, map[string]interface{}{"type": "text", "text": m.Content})
+			}
+			for _, tc := range m.ToolCalls {
+				var args interface{}
+				_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
+				blocks = append(blocks, map[string]interface{}{
+					"type":  "tool_use",
+					"id":    tc.ID,
+					"name":  tc.Function.Name,
+					"input": args,
+				})
+			}
+			anthroMsgs = append(anthroMsgs, map[string]interface{}{"role": "assistant", "content": blocks})
+			continue
+		}
+		anthroMsgs = append(anthroMsgs, map[string]interface{}{"role": m.Role, "content": m.Content})
+	}
+
+	req := map[string]interface{}{
+		"model":       cfg.Model,
+		"messages":    anthroMsgs,
+		"max_tokens":  cfg.MaxTokens,
+		"temperature": cfg.Temperature,
+		"stream":      stream,
+	}
+	if system != "" {
+		req["system"] = system
+	}
+	if len(tools) > 0 {
+		anthroTools := make([]map[string]interface{}, len(tools))
+		for i, t := range tools {
+			anthroTools[i] = map[string]interface{}{
+				"name":         t.Function.Name,
+				"description":  t.Function.Description,
+				"input_schema": t.Function.Parameters,
+			}
+		}
+		req["tools"] = anthroTools
+	}
+	return req, system
+}
+
+func setAnthropicHeaders(req *http.Request, apiKey string) {
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-api-key", apiKey)
+	req.Header.Set("anthropic-version", "2024-11-13")
+}
+
+// ── Error classification ──────────────────────────────────────────────────────
+
 func classifyHTTPError(status int, body []byte) error {
-	// Try to extract error message from response body
 	var errResp struct {
-		Error struct {
-			Message string `json:"message"`
-		} `json:"error"`
+		Error struct{ Message string `json:"message"` } `json:"error"`
 	}
 	detail := ""
 	if json.Unmarshal(body, &errResp) == nil && errResp.Error.Message != "" {
 		detail = ": " + errResp.Error.Message
 	}
-
 	switch status {
 	case http.StatusUnauthorized:
-		return fmt.Errorf("invalid API key (401 Unauthorized)%s", detail)
+		return fmt.Errorf("invalid API key (401)%s", detail)
 	case http.StatusForbidden:
-		return fmt.Errorf("access denied (403 Forbidden)%s", detail)
+		return fmt.Errorf("access denied (403)%s", detail)
 	case http.StatusTooManyRequests:
-		return fmt.Errorf("rate limit exceeded, try again later (429)%s", detail)
+		return fmt.Errorf("rate limit exceeded (429)%s", detail)
 	case http.StatusNotFound:
-		return fmt.Errorf("API endpoint not found (404) — check opencode_api_url in config%s", detail)
+		return fmt.Errorf("endpoint not found (404) — check base_url%s", detail)
 	case http.StatusBadRequest:
 		return fmt.Errorf("bad request (400)%s", detail)
 	default:
@@ -153,4 +571,26 @@ func classifyHTTPError(status int, body []byte) error {
 		}
 		return fmt.Errorf("API error (%d)%s", status, detail)
 	}
+}
+
+// ── JSON helpers ──────────────────────────────────────────────────────────────
+
+func jsonStr(m map[string]interface{}, key string) string {
+	v, _ := m[key].(string)
+	return v
+}
+
+func jsonFloat(m map[string]interface{}, key string) float64 {
+	v, _ := m[key].(float64)
+	return v
+}
+
+func countSystem(msgs []Message) int {
+	n := 0
+	for _, m := range msgs {
+		if m.Role == "system" {
+			n++
+		}
+	}
+	return n
 }

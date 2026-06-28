@@ -1,22 +1,98 @@
 // shell.go implements the Executor interface for shell/bash execution.
-// Equivalent of Python's subprocess_language.py.
 package executor
 
-// ShellExecutor runs code via the system shell (bash/sh).
+import (
+	"bytes"
+	"context"
+	"os/exec"
+	"sync"
+	"time"
+)
+
+const defaultTimeout = 60 * time.Second
+
+// ShellExecutor runs code via bash.
 type ShellExecutor struct {
-	// TODO: Add fields:
-	// - WorkingDir string
-	// - Env []string
-	// - Timeout time.Duration
-	// - MaxOutputSize int
+	WorkingDir    string
+	Timeout       time.Duration
+	MaxOutputSize int
+
+	mu     sync.Mutex
+	cancel context.CancelFunc
 }
 
-// NewShellExecutor creates a new shell executor.
-func NewShellExecutor() *ShellExecutor {
-	// TODO: Initialize with defaults
-	return &ShellExecutor{}
+// NewShellExecutor creates a shell executor with sensible defaults.
+func NewShellExecutor(workingDir string, maxOutputSize int) *ShellExecutor {
+	if maxOutputSize == 0 {
+		maxOutputSize = 2800
+	}
+	return &ShellExecutor{
+		WorkingDir:    workingDir,
+		Timeout:       defaultTimeout,
+		MaxOutputSize: maxOutputSize,
+	}
 }
 
-// TODO: Implement Executor interface:
-// - Execute: run code via os/exec, capture stdout/stderr
-// - Stop: kill running process
+// Execute runs code via `bash -c` and captures stdout + stderr.
+func (s *ShellExecutor) Execute(language, code string) (*Result, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), s.Timeout)
+	s.mu.Lock()
+	s.cancel = cancel
+	s.mu.Unlock()
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "bash", "-c", code)
+	if s.WorkingDir != "" {
+		cmd.Dir = s.WorkingDir
+	}
+
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	runErr := cmd.Run()
+
+	// Check context first: a killed-by-timeout process also returns *exec.ExitError.
+	if ctx.Err() == context.DeadlineExceeded {
+		return &Result{
+			Output:   stdout.String(),
+			Error:    "Command timed out",
+			ExitCode: -1,
+		}, nil
+	}
+
+	exitCode := 0
+	if runErr != nil {
+		if exitErr, ok := runErr.(*exec.ExitError); ok {
+			exitCode = exitErr.ExitCode()
+		} else {
+			return nil, runErr
+		}
+	}
+
+	out := stdout.String()
+	errStr := stderr.String()
+	truncated := false
+
+	if len(out) > s.MaxOutputSize {
+		out = out[:s.MaxOutputSize] + "\n[...output truncated...]"
+		truncated = true
+	}
+
+	return &Result{
+		Output:    out,
+		Error:     errStr,
+		ExitCode:  exitCode,
+		Truncated: truncated,
+	}, nil
+}
+
+// Stop cancels any running execution.
+func (s *ShellExecutor) Stop() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cancel != nil {
+		s.cancel()
+	}
+	return nil
+}

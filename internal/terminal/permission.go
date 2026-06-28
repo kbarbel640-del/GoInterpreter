@@ -1,15 +1,51 @@
 // permission.go handles user permission prompts before code execution.
-// Asks the user to confirm (y/n) before running code, unless auto_run is enabled.
 package terminal
 
-// AskPermission displays the code to be executed and asks the user for confirmation.
-// Returns true if the user approves execution.
-func AskPermission(language, code string) (bool, error) {
-	// TODO: Implement permission prompt:
-	// 1. Display code block with syntax highlighting
-	// 2. Show any security warnings from ScanCode
-	// 3. Prompt: "Would you like to run this code? (y/n)"
-	// 4. Read user input
-	// 5. Return true if "y" or "yes"
-	return false, nil
+import (
+	"fmt"
+	"strings"
+
+	"github.com/fatih/color"
+)
+
+var (
+	warnColor = color.New(color.FgRed, color.Bold)
+)
+
+// AskPermission shows the code to be executed, any security warnings,
+// and asks the user for y/N confirmation.
+// Returns true if the user approves.
+func AskPermission(language, code string, warnings []string) (bool, error) {
+	border := color.New(color.FgYellow)
+	label := color.New(color.FgYellow, color.Bold)
+
+	fmt.Println()
+	border.Println("┌─ Code to execute ──────────────────────────────────")
+	label.Printf("│ Language: %s\n", language)
+	border.Println("│")
+	for _, line := range strings.Split(code, "\n") {
+		border.Print("│  ")
+		fmt.Println(line)
+	}
+	border.Println("└─────────────────────────────────────────────────────")
+
+	if len(warnings) > 0 {
+		fmt.Println()
+		warnColor.Printf("  ⚠  Security warnings (%d):\n", len(warnings))
+		for _, w := range warnings {
+			warnColor.Printf("     • %s\n", w)
+		}
+	}
+
+	fmt.Print("\nRun this code? [y/N] ")
+
+	var input string
+	_, err := fmt.Scanln(&input)
+	if err != nil {
+		fmt.Println()
+		return false, nil
+	}
+
+	input = strings.TrimSpace(strings.ToLower(input))
+	return input == "y" || input == "yes", nil
 }

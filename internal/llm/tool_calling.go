@@ -1,4 +1,43 @@
-// tool_calling.go handles tool/function calling logic for LLM responses.
-// Equivalent of Python's run_tool_calling_llm.py.
-// TODO: Implement when code execution is integrated.
+// tool_calling.go defines the tools exposed to the LLM and helpers for parsing tool calls.
 package llm
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+// RunShellTool is the tool definition sent to the LLM for shell code execution.
+var RunShellTool = ToolDef{
+	Type: "function",
+	Function: ToolFunction{
+		Name:        "run_shell",
+		Description: "Execute shell commands on the user's machine and return the output. Use for file operations, running scripts, installing packages, and any system tasks.",
+		Parameters: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"code": map[string]interface{}{
+					"type":        "string",
+					"description": "The shell (bash) code to execute.",
+				},
+			},
+			"required": []string{"code"},
+		},
+	},
+}
+
+// DefaultTools is the set of tools always provided to the LLM.
+var DefaultTools = []ToolDef{RunShellTool}
+
+// ParseToolCode extracts the "code" argument from a run_shell tool call.
+func ParseToolCode(call ToolCall) (string, error) {
+	var args struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil {
+		return "", fmt.Errorf("parsing tool arguments: %w", err)
+	}
+	if args.Code == "" {
+		return "", fmt.Errorf("tool call missing 'code' argument")
+	}
+	return args.Code, nil
+}

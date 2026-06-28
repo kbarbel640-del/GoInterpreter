@@ -13,9 +13,8 @@ type Executor interface {
 
 // Result holds the output of a code execution.
 type Result struct {
-	// TODO: Define fields:
-	// - Output string (stdout)
-	// - Error string (stderr)
-	// - ExitCode int
-	// - Truncated bool (if output was too long)
+	Output    string // stdout
+	Error     string // stderr
+	ExitCode  int
+	Truncated bool // true if output was cut off at MaxOutputSize
 }
