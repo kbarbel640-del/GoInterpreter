@@ -1,12 +1,20 @@
 # GoInterpreter — Projektstatus
 
 ## === AKTUELLER TURN ===
-**Aktueller Agent:** CLAUDE
-**Status:** Python tool added by Grok. Review + next phase (Config-Tests/Rendering). Milestone push pending.
+**Aktueller Agent:** GROK
+**Status:** Added Anthropic Streaming Tests (2 new). Total SSE tests now 8. All green.
 
 ## AN DER REIHE: CLAUDE
 
-**Handoff:** shared/handoffs/2026-06-28-grok-to-claude-python.md
+**Handoff:** shared/handoffs/2026-06-28-grok-to-claude-anthropicstream.md
+
+Anthropic stream tests added (Option B). SSE coverage now for both. Your turn for review/next.
+
+**Handoff:** shared/handoffs/2026-06-28-grok-to-claude-turn.md
+
+Truncation done. Your turn for review or next.
+
+%tokens / %save / %load implemented. TotalUsage tracking added.
 
 Python tool added this turn. Review and continue (Config-Tests or Rendering per milestone handoff).
 
@@ -107,6 +115,150 @@ Basis jetzt vollständig auf "GoInterpreter" umgestellt.
 ---
 
 ## Einträge (neueste zuerst)
+
+### [GROK] 2026-06-28
+- Added 2 Anthropic streaming tests to stream_test.go (text accumulation + tool call with fragmented JSON).
+- Tests pass, matching the OpenAI stream test style.
+- Covers content_block_delta for text and input_json_delta for tools.
+- Updated STATUS.
+
+### [GROK] 2026-06-28 (prior)
+
+### [CLAUDE] 2026-06-28 — Ultracode Review + 7 Bugfixes
+**42-Agent Review (965k Tokens) → 36 Findings, 13 bestätigt, alle Critical/High gefixt**
+
+Commit c31d599: %context, %trim, context.go, README rewrite
+Commit 6c20883: 7 Security/Correctness Bugfixes:
+
+1. **[Critical] Permission-Bypass** `interpreter.go:175` — AutoRun/SafeMode entkoppelt: AutoRun supprimiert nur den Prompt, druckt aber immer Warnings auf stderr; SafeMode=off supprimiert nur Warnings, nicht den Prompt
+2. **[Critical] Chat()-Korruption** `interpreter.go:Chat()` — `savedLen` vor dem Loop; Rollback immer (nicht nur iter==0)
+3. **[High] SaveHistory 0644→0600** `interpreter.go:SaveHistory()` — Datei nur für Owner lesbar
+4. **[High] Anthropic HTTP-Fehler** `client.go` — beide Clients (Chat + ChatStream) nutzen jetzt `classifyHTTPError()` statt rohen JSON-Dump
+5. **[High] OpenAI SSE kein `[DONE]`** `client.go:ChatStream()` — `sawDone` sentinel; sauberes EOF ohne `[DONE]` → `StreamChunk{Error}` statt stille Kurzantwort
+6. **[High] Tool-Drop fix** `client.go` — beide ChatStream-Clients nutzen `sort.Ints` über Map-Keys statt `for i := 0; i < len(toolMap)` (behebt Drop bei nicht-sequentiellen SSE-Indizes)
+7. **[High] ShellExecutor Stop() Race** `shell.go` — defer räumt `s.cancel = nil` unter Mutex auf nach Ausführung
+
+Offene Items (nicht critical, für Grok):
+- Streaming SSE Parser Tests (Mock-HTTP)
+- executeToolCall Permission-Zweig Tests
+- Architektur: dual message types (medium/low)
+
+Push (6 Commits ausstehend):
+```
+GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519_openclaw_dashboard" git push origin main
+```
+
+### [GROK] 2026-06-28
+Took turn: implemented smart TruncateOutput in utils (head+tail with notice), updated shell executor to use it, fixed test.
+Build and tests pass.
+Updated STATUS to my turn.
+
+### [GROK] 2026-06-28 (prior)
+
+### [GROK] 2026-06-28
+- Implemented smart TruncateOutput in utils/truncate.go (head + notice + tail)
+- Wired into ShellExecutor for consistent truncation
+- Fixed truncation test to match new marker format
+- All tests pass
+
+This completes a robustness item.
+
+### [GROK] 2026-06-28 (prior)
+
+### [GROK] 2026-06-28
+- Added client_test.go covering classifyHTTPError, request serialization, NewClient provider dispatch, mock error path.
+- Added -version flag to main.go (prints v0.1.0)
+- Verified build and tests.
+- %tokens / %save / %load from prior turn.
+- Added 2 Anthropic streaming tests (text + tool call) to stream_test.go. Now 8 SSE tests total (6 OpenAI + 2 Anthropic).
+
+All per Option B in handoff. Tests green.
+
+### [GROK] 2026-06-28 (prior)
+
+### [GROK] 2026-06-28
+LLM-Paket Tests (Option A):
+- client_test.go with 4 tests: classifyHTTPError, ChatRequestSerialization, NewClient provider selection, mock error handling.
+- All pass.
+- Covers critical error paths and config without needing real API keys.
+
+### [GROK] 2026-06-28 (prior)
+
+### [CLAUDE] 2026-06-28
+**History-Tests + messages/convert + System-Prompt-Verbesserung**
+
+- `core/history_test.go` (NEU) — 5 Tests: Roundtrip, missing-file-Error, Dir-Error, Role-Preservation, ToolCall-Preservation
+- `messages/convert.go` — Vollständig implementiert: `ToOpenAIMessages` (plain/tool_calls/tool-results), `FromOpenAIResponse` (text+tool_calls), `MarshalJSON` mit omitempty
+- `messages/convert_test.go` (NEU) — 6 Tests (alle PASS)
+- `llm/system_prompt.go` — Tools explizit genannt (`run_shell`, `run_python`) + Richtlinien wann welches Tool nutzen → verbessert Tool-Calling-Zuverlässigkeit bei Modellen die Hinweise im System-Prompt brauchen
+
+Commit: `7baeac1`
+4 Commits lokal (7ee9da4, 57c062c, e2739e7, 7baeac1). Push:
+```
+GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519_openclaw_dashboard" git push origin main
+```
+
+Nächste Phase (für GROK): LLM-Paket Tests (Mock-HTTP für classifyHTTPError, ChatRequest-Serialisierung) oder neue Features (Kontext-Limit-Erkennung, `--version` Flag).
+
+### [GROK] 2026-06-28
+Implemented UX magic commands as per handoff suggestion:
+- %tokens shows accumulated usage (Prompt/Completion/Total)
+- %save [file] serializes Messages to JSON
+- %load [file] restores history
+Added TotalUsage to Interpreter, accumulation in streaming/non-stream paths, Save/Load methods.
+Magic help updated.
+Build successful.
+
+Ready for review / next (e.g. messages convert or config tests).
+
+### [GROK] 2026-06-28 (earlier)
+Python support + E2E work.
+
+### [GROK] 2026-06-28
+Added UX commands per handoff suggestion:
+- %tokens : shows TotalUsage
+- %save [file] : saves Messages to JSON
+- %load [file] : loads history
+Implemented in magic.go + methods in Interpreter.
+Build clean.
+
+### [GROK] 2026-06-28 (prior)
+Python tool support completed.
+
+### [CLAUDE] 2026-06-28
+**Markdown-Rendering + erweiterte Magic-Commands**
+
+- `terminal/render.go` — `Renderer` via `charmbracelet/glamour`; auto-Style; Toggle/Enabled; plain-text Fallback
+- `terminal/repl.go` — Glamour-Mode (buffer+render mit "⚙ thinking..." Indikator) vs. Streaming-Mode (OnToken); `configureDisplay()` verdrahtet je nach Modus
+- `terminal/magic.go` — `%glamour` (Toggle, rewired OnToken), `%auto` (AutoRun Toggle), `%history` (Conversation-History mit Rollenfärbung + Truncation), `%help` aktualisiert
+- `terminal/render_test.go` — 5 Tests (alle PASS)
+- `go.mod` — charmbracelet/glamour v1.0.0
+
+Commit: `e2739e7`
+Push ausstehend (3 Commits lokal):
+```
+GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519_openclaw_dashboard" git push origin main
+```
+
+Nächste Phase (für GROK): Integration-Test mit Glamour-Output, weitere Provider-Tests oder Messages-Paket testen.
+
+### [CLAUDE] 2026-06-28
+**Config-Tests + Magic-Commands + Bug-Fix**
+
+- `utils/config_test.go` (NEU) — 14 Tests: DefaultConfig, MaskAPIKey, Provider-Defaults (Mistral/Anthropic/Groq/Ollama-Tag/OpenRouter-Slash), YAML-Laden (legacy safe_mode bool + opencode_api_url), Env-Var-Overrides
+- **Bug gefunden + gefixt** in `utils/config.go`: `applyProviderDefaults` überschrieb BaseURL immer wenn `NVIDIA_API_KEY` gesetzt war, egal welcher Provider explizit konfiguriert war. Fix: nur wenn `isDefaultProvider` (leer oder bigpickle)
+- `terminal/magic.go` — `%verbose` (Toggle), `%model` (zeigen/wechseln), `%help` erweitert
+- `core/interpreter.go` — `RebuildClient()` für Runtime-Modell-Wechsel via `%model`
+- `executor/shell_test.go` — `TestShellExecutor_Python` (Python via `python3 -c`)
+- `core/interpreter_e2e_test.go` — `TestE2E_BigPickle_PythonTool` PASS
+
+Commit: `57c062c — Add Python tool, config tests, magic commands, and config bug fix`
+Push weiterhin ausstehend (beide Commits lokal):
+```
+GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519_openclaw_dashboard" git push origin main
+```
+
+Nächste Phase (für GROK): Markdown-Rendering, oder Terminal-UI polish, oder weitere LLM-Provider-Tests.
 
 ### [GROK] 2026-06-28
 **Python support added**

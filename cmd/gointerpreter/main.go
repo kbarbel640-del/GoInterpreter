@@ -13,20 +13,28 @@ import (
 	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
 )
 
+var version = "0.1.0"
+
 func main() {
 	// CLI flags (override config)
 	var (
-		provider  = flag.String("provider", "", "LLM provider (e.g. opencode, anthropic, mistral, groq)")
-		model     = flag.String("model", "", "Model name")
-		apiKey    = flag.String("api-key", "", "API key")
-		baseURL   = flag.String("base-url", "", "API base URL")
-		autoRun   = flag.Bool("auto-run", false, "Skip permission prompts (dangerous)")
-		safeMode  = flag.String("safe-mode", "", "Safe mode: off, ask, auto")
-		verbose   = flag.Bool("verbose", false, "Verbose logging")
-		maxTokens = flag.Int("max-tokens", 0, "Max tokens")
+		showVersion = flag.Bool("version", false, "Print version and exit")
+		provider    = flag.String("provider", "", "LLM provider (e.g. opencode, anthropic, mistral, groq)")
+		model       = flag.String("model", "", "Model name")
+		apiKey      = flag.String("api-key", "", "API key")
+		baseURL     = flag.String("base-url", "", "API base URL")
+		autoRun     = flag.Bool("auto-run", false, "Skip permission prompts (dangerous)")
+		safeMode    = flag.String("safe-mode", "", "Safe mode: off, ask, auto")
+		verbose     = flag.Bool("verbose", false, "Verbose logging")
+		maxTokens   = flag.Int("max-tokens", 0, "Max tokens")
 	)
 
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Printf("GoInterpreter v%s\n", version)
+		return
+	}
 
 	// Load configuration (defaults → YAML → env vars)
 	cfg, err := utils.LoadConfig()
@@ -62,7 +70,7 @@ func main() {
 	}
 
 	// Banner
-	color.New(color.FgCyan, color.Bold).Println("GoInterpreter v0.1.0")
+	color.New(color.FgCyan, color.Bold).Printf("GoInterpreter v%s\n", version)
 	fmt.Println("Type 'exit' or press Ctrl+D to quit. Try '%help' for magic commands.")
 	fmt.Println()
 

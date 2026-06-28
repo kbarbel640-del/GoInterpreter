@@ -101,6 +101,7 @@ type Response struct {
 type StreamChunk struct {
 	Content   string
 	ToolCalls []ToolCall // non-empty on final Done chunk when LLM wants tool calls
+	Usage     Usage      // on final Done chunk
 	Done      bool
 	Error     error
 }

@@ -222,3 +222,104 @@ func TestOpenAIStream_ServerError401(t *testing.T) {
 		t.Errorf("error = %q — expected mention of 401 or 'invalid'", err.Error())
 	}
 }
+
+// ── Anthropic streaming tests ─────────────────────────────────────────────────
+
+func makeAnthropicStreamServer(events string) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, events)
+	}))
+}
+
+func anthropicStreamClient(serverURL string) llm.Client {
+	cfg := &utils.Config{
+		Provider:    "anthropic",
+		BaseURL:     serverURL,
+		Model:       "claude-3-5-sonnet",
+		MaxTokens:   100,
+		Temperature: 0,
+		APIKey:      "test-key",
+	}
+	return llm.NewClient(cfg)
+}
+
+func TestAnthropicStream_TextAccumulation(t *testing.T) {
+	// Anthropic uses event + data lines for text deltas.
+	sse := "event: content_block_delta\n" +
+		"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello\"}}\n\n" +
+		"event: content_block_delta\n" +
+		"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\", world\"}}\n\n" +
+		"event: content_block_delta\n" +
+		"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"!\"}}\n\n" +
+		"event: message_stop\n" +
+		"data: {\"type\":\"message_stop\"}\n\n"
+
+	srv := makeAnthropicStreamServer(sse)
+	defer srv.Close()
+
+	ch, err := anthropicStreamClient(srv.URL).ChatStream(context.Background(), []llm.Message{
+		{Role: "user", Content: "hi"},
+	}, nil)
+	if err != nil {
+		t.Fatalf("ChatStream() error: %v", err)
+	}
+
+	var text string
+	for chunk := range ch {
+		if chunk.Error != nil {
+			t.Fatalf("chunk error: %v", chunk.Error)
+		}
+		text += chunk.Content
+		if chunk.Done {
+			break
+		}
+	}
+	if text != "Hello, world!" {
+		t.Errorf("accumulated text = %q, want %q", text, "Hello, world!")
+	}
+}
+
+func TestAnthropicStream_ToolCall(t *testing.T) {
+	// Tool use start + json delta for Anthropic.
+	sse := "event: content_block_start\n" +
+		"data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tool_1\",\"name\":\"run_shell\"}}\n\n" +
+		"event: content_block_delta\n" +
+		"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"code\\\":\\\"ls\\\"}\"}}\n\n" +
+		"event: message_stop\n" +
+		"data: {\"type\":\"message_stop\"}\n\n"
+
+	srv := makeAnthropicStreamServer(sse)
+	defer srv.Close()
+
+	ch, err := anthropicStreamClient(srv.URL).ChatStream(context.Background(), []llm.Message{
+		{Role: "user", Content: "list files"},
+	}, nil)
+	if err != nil {
+		t.Fatalf("ChatStream() error: %v", err)
+	}
+
+	var finalChunk llm.StreamChunk
+	for c := range ch {
+		if c.Error != nil {
+			t.Fatalf("chunk error: %v", c.Error)
+		}
+		if c.Done {
+			finalChunk = c
+		}
+	}
+
+	if len(finalChunk.ToolCalls) != 1 {
+		t.Fatalf("expected 1 tool call, got %d", len(finalChunk.ToolCalls))
+	}
+	tc := finalChunk.ToolCalls[0]
+	if tc.ID != "tool_1" {
+		t.Errorf("tool call ID = %q, want tool_1", tc.ID)
+	}
+	if tc.Function.Name != "run_shell" {
+		t.Errorf("tool name = %q, want run_shell", tc.Function.Name)
+	}
+	if tc.Function.Arguments != `{"code":"ls"}` {
+		t.Errorf("arguments = %q, want {\"code\":\"ls\"}", tc.Function.Arguments)
+	}
+}

@@ -52,7 +52,7 @@ func TestShellExecutor_Truncation(t *testing.T) {
 	if !result.Truncated {
 		t.Error("expected Truncated=true but got false")
 	}
-	if !strings.Contains(result.Output, "[...output truncated...]") {
+	if !strings.Contains(result.Output, "[... truncated ") {
 		t.Errorf("truncation marker missing in output: %q", result.Output)
 	}
 }
