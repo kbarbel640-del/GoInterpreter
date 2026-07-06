@@ -233,6 +233,43 @@ func (i *Interpreter) EnsureScreenshotDeps() bool {
 
 // executeToolCall runs a single tool call (with permission check + security scan).
 func (i *Interpreter) executeToolCall(call llm.ToolCall) (string, error) {
+	// Native Go tools — execute directly without shell subprocess.
+	switch call.Function.Name {
+	case "take_screenshot":
+		args, err := llm.ParseScreenshotArgs(call)
+		if err != nil {
+			return "", err
+		}
+		// Ensure dependencies for screenshot
+		if !i.screenshotDepsChecked {
+			depsOK := i.EnsureScreenshotDeps()
+			if !depsOK {
+				return "Screenshot-Abhaengigkeiten nicht verfuegbar. Nutze %setup.", nil
+			}
+		}
+		path, err := executor.TakeScreenshot(args.Path)
+		if err != nil {
+			return fmt.Sprintf("Screenshot fehlgeschlagen: %v", err), nil
+		}
+		return fmt.Sprintf("Screenshot gespeichert unter: %s", path), nil
+
+	case "ocr_image":
+		args, err := llm.ParseOcrArgs(call)
+		if err != nil {
+			return "", err
+		}
+		text, err := executor.OcrImage(args.Path, args.Lang)
+		if err != nil {
+			// If tesseract is missing, suggest setup
+			if !i.screenshotDepsChecked {
+				i.EnsureScreenshotDeps()
+			}
+			return fmt.Sprintf("OCR fehlgeschlagen: %v", err), nil
+		}
+		return fmt.Sprintf("OCR-Ergebnis fuer %s:\n%s", args.Path, text), nil
+	}
+
+	// Legacy tools — shell/Python subprocess.
 	var language, code string
 	var parseErr error
 

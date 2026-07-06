@@ -14,7 +14,7 @@ import (
 	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
 )
 
-var version = "0.2.0"
+var version = "0.3.0"
 
 func main() {
 	// CLI flags (override config)
