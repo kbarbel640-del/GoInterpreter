@@ -13,15 +13,15 @@ import (
 // The first engine to return a successful transcription wins.
 type RaceTranscriber struct {
 	transcribers []Transcriber
-	config       *utils.VoiceConfig
+	verbose      bool
 	mu           sync.Mutex
 }
 
 // NewRaceTranscriber creates a new race transcriber from available engines.
-func NewRaceTranscriber(transcribers []Transcriber, cfg *utils.VoiceConfig) *RaceTranscriber {
+func NewRaceTranscriber(transcribers []Transcriber, verbose bool) *RaceTranscriber {
 	return &RaceTranscriber{
 		transcribers: transcribers,
-		config:       cfg,
+		verbose:      verbose,
 	}
 }
 
@@ -57,7 +57,7 @@ func (r *RaceTranscriber) TranscribeFile(wavPath string) (string, error) {
 	case text := <-results:
 		cancel() // Cancel all other transcribers
 		wg.Wait()
-		if r.config != nil && r.config.Verbose {
+		if r.verbose {
 			fmt.Printf("  [race_stt] Winner: %s\n", r.getWinnerName(text))
 		}
 		return text, nil

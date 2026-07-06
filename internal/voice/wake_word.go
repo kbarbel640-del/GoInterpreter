@@ -18,7 +18,7 @@ import (
 type WakeWordDetector struct {
 	wakeWord      string
 	transcriber   Transcriber
-	config        *utils.VoiceConfig
+	verbose       bool
 	isListening   bool
 	mu            sync.Mutex
 	stopChan      chan struct{}
@@ -28,11 +28,11 @@ type WakeWordDetector struct {
 }
 
 // NewWakeWordDetector creates a new wake word detector.
-func NewWakeWordDetector(wakeWord string, transcriber Transcriber, cfg *utils.VoiceConfig) *WakeWordDetector {
+func NewWakeWordDetector(wakeWord string, transcriber Transcriber, verbose bool) *WakeWordDetector {
 	return &WakeWordDetector{
 		wakeWord:     wakeWord,
 		transcriber:  transcriber,
-		config:       cfg,
+		verbose:      verbose,
 		isListening:  false,
 		stopChan:     make(chan struct{}),
 		wakeWordChan: make(chan bool, 1),
@@ -51,7 +51,7 @@ func (w *WakeWordDetector) Start() error {
 	w.isListening = true
 	go w.listenLoop()
 	
-	if w.config != nil && w.config.Verbose {
+	if w.verbose {
 		fmt.Printf("  [wake_word] Listening for wake word: %q\n", w.wakeWord)
 	}
 	
@@ -70,7 +70,7 @@ func (w *WakeWordDetector) Stop() {
 	close(w.stopChan)
 	w.isListening = false
 	
-	if w.config != nil && w.config.Verbose {
+	if w.verbose {
 		fmt.Println("  [wake_word] Stopped listening")
 	}
 }
@@ -108,7 +108,7 @@ func (w *WakeWordDetector) checkWakeWord() bool {
 	// Try to record a short clip and transcribe
 	tempFile := filepath.Join(os.TempDir(), "wake_word_check.wav")
 	if err := w.recordShortClip(tempFile, 2); err != nil {
-		if w.config != nil && w.config.Verbose {
+		if w.verbose {
 			fmt.Printf("  [wake_word] Record error: %v\n", err)
 		}
 		return false
@@ -118,7 +118,7 @@ func (w *WakeWordDetector) checkWakeWord() bool {
 	// Transcribe the short clip
 	text, err := w.transcriber.TranscribeFile(tempFile)
 	if err != nil {
-		if w.config != nil && w.config.Verbose {
+		if w.verbose {
 			fmt.Printf("  [wake_word] Transcribe error: %v\n", err)
 		}
 		return false
@@ -129,7 +129,7 @@ func (w *WakeWordDetector) checkWakeWord() bool {
 	wakeWordLower := strings.ToLower(w.wakeWord)
 	
 	if strings.Contains(text, wakeWordLower) {
-		if w.config != nil && w.config.Verbose {
+		if w.verbose {
 			fmt.Printf("  [wake_word] Detected wake word in: %q\n", text)
 		}
 		return true

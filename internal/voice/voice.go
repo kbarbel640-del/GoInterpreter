@@ -76,17 +76,17 @@ func NewEngineManager(cfg *utils.Config) (*EngineManager, error) {
 
 	// If RaceSTT is enabled and we have multiple transcribers, create a race transcriber
 	if voiceCfg.RaceSTTEnabled && len(availableTranscribers) > 1 {
-		raceTr = NewRaceTranscriber(availableTranscribers, &voiceCfg)
+		raceTr = NewRaceTranscriber(availableTranscribers, cfg.Verbose)
 		tr = raceTr // Use race transcriber as the primary
-		if voiceCfg.Verbose {
+		if cfg.Verbose {
 			fmt.Printf("  [voice] Race STT enabled with %d transcribers\n", len(availableTranscribers))
 		}
 	}
 
 	// Create wake word detector if wake word is configured
 	if voiceCfg.WakeWord != "" && voiceCfg.VoiceModeEnabled && tr != nil {
-		wakeDetector = NewWakeWordDetector(voiceCfg.WakeWord, tr, &voiceCfg)
-		if voiceCfg.Verbose {
+		wakeDetector = NewWakeWordDetector(voiceCfg.WakeWord, tr, cfg.Verbose)
+		if cfg.Verbose {
 			fmt.Printf("  [voice] Wake word detection enabled: %q\n", voiceCfg.WakeWord)
 		}
 	}
