@@ -58,6 +58,13 @@ func NewREPL(cfg *utils.Config) (*REPL, error) {
 		voiceMgr = &voice.EngineManager{}
 	}
 
+	// Initialize state manager for persistent storage.
+	if err := InitStateManager(DefaultStatePath()); err != nil {
+		if cfg.Verbose {
+			red.Printf("  State init: %v\n", err)
+		}
+	}
+
 	r := &REPL{
 		interp:      interp,
 		renderer:    NewRenderer(),

@@ -53,6 +53,19 @@ func (r *REPL) handleMagic(input string) bool {
 		yellow.Printf("  %%tail <file> [n]  - Zeige letzte n Zeilen (default: 10)\n")
 		yellow.Printf("  %%head <file> [n]  - Zeige erste n Zeilen (default: 10)\n")
 		yellow.Printf("  %%ls [path]        - Liste Dateien im Verzeichnis\n")
+		yellow.Printf("\n")
+		yellow.Printf("  State Management:\n")
+		yellow.Printf("  %%state_save <key> <value> - Speichere Schlüssel-Wert-Paar\n")
+		yellow.Printf("  %%state_load <key>         - Lade Wert zu Schlüssel\n")
+		yellow.Printf("  %%state_delete <key>      - Lösche Schlüssel\n")
+		yellow.Printf("  %%state_list              - Zeige alle gespeicherten Zustände\n")
+		yellow.Printf("  %%state_clear             - Lösche alle Zustände\n")
+		yellow.Printf("\n")
+		yellow.Printf("  Namespace State:\n")
+		yellow.Printf("  %%ns_save <ns> <key> <value> - Speichere in Namespace\n")
+		yellow.Printf("  %%ns_load <ns> <key>         - Lade aus Namespace\n")
+		yellow.Printf("  %%ns_list <ns>              - Zeige alle Einträge im Namespace\n")
+		yellow.Printf("  %%ns_clear <ns>             - Lösche gesamten Namespace\n")
 
 	case "reset":
 		r.interp.Reset()
@@ -360,6 +373,126 @@ func (r *REPL) handleMagic(input string) bool {
 		}
 		for _, f := range files {
 			fmt.Println(f)
+		}
+
+	// State management
+	case "state_save":
+		if len(args) < 2 {
+			red.Println("Usage: %%state_save <key> <value>")
+			break
+		}
+		key := args[0]
+		value := strings.Join(args[1:], " ")
+		if err := StateSave(key, value); err != nil {
+			red.Printf("State save error: %v\n", err)
+		} else {
+			green.Printf("Saved: %s = %s\n", key, value)
+		}
+
+	case "state_load":
+		if len(args) == 0 {
+			red.Println("Usage: %%state_load <key>")
+			break
+		}
+		key := args[0]
+		value, exists, err := StateLoad(key)
+		if err != nil {
+			red.Printf("State load error: %v\n", err)
+			break
+		}
+		if !exists {
+			yellow.Printf("Key '%s' not found in state.\n", key)
+		} else {
+			green.Printf("%s = %s\n", key, value)
+		}
+
+	case "state_delete":
+		if len(args) == 0 {
+			red.Println("Usage: %%state_delete <key>")
+			break
+		}
+		key := args[0]
+		if err := StateDelete(key); err != nil {
+			red.Printf("State delete error: %v\n", err)
+		} else {
+			green.Printf("Deleted key: %s\n", key)
+		}
+
+	case "state_list":
+		if err := PrintState(); err != nil {
+			red.Printf("State list error: %v\n", err)
+		}
+
+	case "state_clear":
+		if err := StateClear(); err != nil {
+			red.Printf("State clear error: %v\n", err)
+		} else {
+			green.Println("State cleared.")
+		}
+
+	// Namespace state management
+	case "ns_save":
+		if len(args) < 3 {
+			red.Println("Usage: %%ns_save <namespace> <key> <value>")
+			break
+		}
+		namespace := args[0]
+		key := args[1]
+		value := strings.Join(args[2:], " ")
+		if err := NamespaceStateSave(namespace, key, value); err != nil {
+			red.Printf("Namespace save error: %v\n", err)
+		} else {
+			green.Printf("Saved: %s:%s = %s\n", namespace, key, value)
+		}
+
+	case "ns_load":
+		if len(args) < 2 {
+			red.Println("Usage: %%ns_load <namespace> <key>")
+			break
+		}
+		namespace := args[0]
+		key := args[1]
+		value, exists, err := NamespaceStateLoad(namespace, key)
+		if err != nil {
+			red.Printf("Namespace load error: %v\n", err)
+			break
+		}
+		if !exists {
+			yellow.Printf("Key '%s:%s' not found in state.\n", namespace, key)
+		} else {
+			green.Printf("%s:%s = %s\n", namespace, key, value)
+		}
+
+	case "ns_list":
+		if len(args) == 0 {
+			red.Println("Usage: %%ns_list <namespace>")
+			break
+		}
+		namespace := args[0]
+		data, err := NamespaceStateList(namespace)
+		if err != nil {
+			red.Printf("Namespace list error: %v\n", err)
+			break
+		}
+		if len(data) == 0 {
+			yellow.Printf("Namespace '%s' is empty.\n", namespace)
+		} else {
+			green.Printf("Namespace '%s':\n", namespace)
+			for key, value := range data {
+				fmt.Printf("  %s = %s\n", key, value)
+			}
+		}
+
+	case "ns_clear":
+		if len(args) == 0 {
+			red.Println("Usage: %%ns_clear <namespace>")
+			break
+		}
+		namespace := args[0]
+		if err := NamespaceStateClear(namespace); err != nil {
+			red.Printf("Namespace clear error: %v\n", err)
+		} else {
+			green.Printf("Cleared namespace: %s\n", namespace)
 		}
 
 	case "exit":
