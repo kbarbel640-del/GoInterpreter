@@ -12,8 +12,10 @@ import (
 	"strings"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/fatih/color"
 	"github.com/kbarbel640-del/GoInterpreter/internal/core"
+	"github.com/kbarbel640-del/GoInterpreter/internal/terminal/dashboard"
 	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
 	"github.com/kbarbel640-del/GoInterpreter/internal/voice"
 )
@@ -181,17 +183,39 @@ func (m *Menu) FindItem(choice string) *MenuItem {
 	return nil
 }
 
-// CreateMainMenu creates the main interactive menu.
-func CreateMainMenu(cfg *utils.Config, interp *core.Interpreter, voiceMgr *voice.EngineManager) *Menu {
-	mainMenu := NewMenu("GoInterpreter Menü", cfg)
-
-	// Modellauswahl
+// buildModelMenu creates the model selection menu.
+// If favorite models are configured, only those are shown. Otherwise a default
+// list plus available Ollama models is used.
+func buildModelMenu(cfg *utils.Config) *Menu {
 	modelMenu := NewMenu("Modell auswählen", cfg)
-	
+
+	// If favorites are configured, show only favorites.
+	if len(cfg.FavoriteModels) > 0 {
+		for i, fav := range cfg.FavoriteModels {
+			fav := fav // capture loop variable
+			label := fav.Name
+			if fav.Provider != "" {
+				label += " (" + fav.Provider + ")"
+			}
+			modelMenu.AddItem(fmt.Sprintf("%d", i+1), label, func(m *Menu) error {
+				if fav.Provider != "" {
+					cfg.Provider = fav.Provider
+				}
+				cfg.Model = fav.Name
+				if fav.BaseURL != "" {
+					cfg.BaseURL = fav.BaseURL
+				}
+				utils.ApplyProviderDefaults(cfg)
+				menuInfo.Printf("Modell gesetzt auf: %s (%s)\n", cfg.Model, cfg.Provider)
+				return nil
+			})
+		}
+		modelMenu.AddItem("", "---", func(m *Menu) error { return nil })
+	}
+
 	// Check if Ollama is running and get available models
 	ollamaModels, err := getOllamaModels()
 	if err == nil && len(ollamaModels) > 0 {
-		// Add Ollama models to the list
 		for i, model := range ollamaModels {
 			model := model // capture loop variable
 			modelMenu.AddItem(fmt.Sprintf("%d", i+1), model.Name, func(m *Menu) error {
@@ -201,48 +225,37 @@ func CreateMainMenu(cfg *utils.Config, interp *core.Interpreter, voiceMgr *voice
 				return nil
 			})
 		}
-		// Add separator
-		modelMenu.AddItem("", "---", func(m *Menu) error { return nil })
-		modelMenu.AddItem("", "Andere Provider:", func(m *Menu) error { return nil })
 		modelMenu.AddItem("", "---", func(m *Menu) error { return nil })
 	} else if err != nil {
-		// Ollama is not running - show error message
 		modelMenu.AddItem("", fmt.Sprintf("Ollama nicht verfügbar: %v", err), func(m *Menu) error { return nil })
 		modelMenu.AddItem("", "---", func(m *Menu) error { return nil })
 	}
 
-	// Available models from other providers
-	availableModels := []string{
-		"big-pickle",
-		"codestral-latest",
-		"qwen2.5-coder:14b",
-		"qwen2.5-coder:7b",
-		"llama-3.2-11b-vision",
-		"llama-3.2-3b",
-		"llama-3.2-1b",
+	// Default static models when no favorites are configured.
+	if len(cfg.FavoriteModels) == 0 {
+		availableModels := []string{
+			"big-pickle",
+			"codestral-latest",
+			"qwen2.5-coder:14b",
+			"qwen2.5-coder:7b",
+			"llama-3.2-11b-vision",
+			"llama-3.2-3b",
+			"llama-3.2-1b",
+		}
+		if cfg.Model != "" && !contains(availableModels, cfg.Model) {
+			availableModels = append(availableModels, cfg.Model)
+		}
+		for i, model := range availableModels {
+			model := model // capture loop variable
+			modelMenu.AddItem(fmt.Sprintf("%d", i+1), model, func(m *Menu) error {
+				utils.SwitchModel(cfg, model)
+				menuInfo.Printf("Modell gesetzt auf: %s (%s)\n", cfg.Model, cfg.Provider)
+				return nil
+			})
+		}
 	}
-	
-	// Add custom models from config if available
-	if cfg.Model != "" && !contains(availableModels, cfg.Model) {
-		availableModels = append(availableModels, cfg.Model)
-	}
-	
-	// Start index after Ollama models
-	startIndex := 1
-	if len(ollamaModels) > 0 {
-		startIndex = len(ollamaModels) + 4 // +4 for 3 separators + offset
-	}
-	
-	for i, model := range availableModels {
-		model := model // capture loop variable
-		modelMenu.AddItem(fmt.Sprintf("%d", startIndex+i), model, func(m *Menu) error {
-			utils.SwitchModel(cfg, model)
-			menuInfo.Printf("Modell gesetzt auf: %s (%s)\n", cfg.Model, cfg.Provider)
-			return nil
-		})
-	}
-	
-	// Add custom model input
+
+	// Custom model input
 	modelMenu.AddItem("c", "Benutzerdefiniertes Modell eingeben", func(m *Menu) error {
 		reader := bufio.NewReader(os.Stdin)
 		fmt.Print("Modellname: ")
@@ -255,6 +268,15 @@ func CreateMainMenu(cfg *utils.Config, interp *core.Interpreter, voiceMgr *voice
 		return nil
 	})
 
+	return modelMenu
+}
+
+// CreateMainMenu creates the main interactive menu.
+func CreateMainMenu(cfg *utils.Config, interp *core.Interpreter, voiceMgr *voice.EngineManager) *Menu {
+	mainMenu := NewMenu("GoInterpreter Menü", cfg)
+
+	// Modellauswahl
+	modelMenu := buildModelMenu(cfg)
 	mainMenu.AddSubMenu("1", "Modell wechseln", modelMenu)
 
 	// Voice-Einstellungen
@@ -341,8 +363,23 @@ func CreateMainMenu(cfg *utils.Config, interp *core.Interpreter, voiceMgr *voice
 
 	mainMenu.AddSubMenu("3", "API-Konfiguration", apiMenu)
 
+	// Dashboard
+	mainMenu.AddItem("4", "Dashboard (Provider/Keys/Modelle)", func(m *Menu) error {
+		dash := dashboard.New(cfg)
+		if _, err := tea.NewProgram(dash).Run(); err != nil {
+			menuError.Printf("Dashboard-Fehler: %v\n", err)
+			return nil
+		}
+		utils.ApplyProviderDefaults(cfg)
+		if interp != nil {
+			interp.RebuildClient()
+		}
+		menuInfo.Printf("Dashboard geschlossen. Aktiv: %s / %s\n", cfg.Provider, cfg.Model)
+		return nil
+	})
+
 	// System-Prompt
-	mainMenu.AddItem("4", "System-Prompt anzeigen/ändern", func(m *Menu) error {
+	mainMenu.AddItem("5", "System-Prompt anzeigen/ändern", func(m *Menu) error {
 		current := ""
 		// Try to get current system prompt
 		if len(cfg.SystemPrompt) > 0 {
@@ -367,7 +404,7 @@ func CreateMainMenu(cfg *utils.Config, interp *core.Interpreter, voiceMgr *voice
 	})
 
 	// Auto-Run
-	mainMenu.AddItem("5", "Auto-Run umschalten", func(m *Menu) error {
+	mainMenu.AddItem("6", "Auto-Run umschalten", func(m *Menu) error {
 		cfg.AutoRun = !cfg.AutoRun
 		status := "AN"
 		if !cfg.AutoRun {
@@ -378,7 +415,7 @@ func CreateMainMenu(cfg *utils.Config, interp *core.Interpreter, voiceMgr *voice
 	})
 
 	// Verbose
-	mainMenu.AddItem("6", "Verbose-Modus umschalten", func(m *Menu) error {
+	mainMenu.AddItem("7", "Verbose-Modus umschalten", func(m *Menu) error {
 		cfg.Verbose = !cfg.Verbose
 		status := "AN"
 		if !cfg.Verbose {

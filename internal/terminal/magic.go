@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"strings"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/kbarbel640-del/GoInterpreter/internal/llm"
+	"github.com/kbarbel640-del/GoInterpreter/internal/terminal/dashboard"
 	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
 	"github.com/kbarbel640-del/GoInterpreter/internal/voice"
 )
@@ -45,6 +48,7 @@ func (r *REPL) handleMagic(input string) bool {
 		yellow.Printf("  %%listen [sek]     - Nimm Sprach-eingabe auf (default 5s)\n")
 		yellow.Printf("  %%speak <text>     - Sag den Text per TTS (lokal oder Mistral)\n")
 		yellow.Printf("  %%menu             - Interaktives Menü für Einstellungen\n")
+		yellow.Printf("  %%dashboard        - TUI-Dashboard für Provider/Keys/Modelle\n")
 		yellow.Printf("\n")
 		yellow.Printf("  File Tools:\n")
 		yellow.Printf("  %%read <file> [n]  - Zeige Dateiinhalt (n=Zeilen, default: alle)\n")
@@ -288,6 +292,16 @@ func (r *REPL) handleMagic(input string) bool {
 
 	case "menu":
 		ShowMainMenu(r.interp.Config, r.interp, r.voiceMgr)
+
+	case "dashboard":
+		m := dashboard.New(r.interp.Config)
+		if _, err := tea.NewProgram(m).Run(); err != nil {
+			red.Printf("Dashboard error: %v\n", err)
+			break
+		}
+		utils.ApplyProviderDefaults(r.interp.Config)
+		r.interp.RebuildClient()
+		yellow.Printf("Dashboard closed. Active: %s / %s\n", r.interp.Config.Provider, r.interp.Config.Model)
 
 	// File tools
 	case "read":

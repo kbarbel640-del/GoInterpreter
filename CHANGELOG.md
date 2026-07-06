@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.4.0 — 2026-07-06
+
+### Config Dashboard
+
+- New TUI dashboard accessible via `%dashboard` inside the REPL or `--dashboard` on the CLI.
+- Four tabs:
+  1. **Provider** — select the active provider from the registry.
+  2. **API Keys** — enter masked API keys per provider; only the active provider's key is saved to `config.yaml`.
+  3. **Models** — manage a `favorite_models` list; favorites are the only models shown in `%menu`.
+  4. **Preview & Save** — live YAML preview and `ctrl+s` to write `config.yaml`.
+- New `utils.FavoriteModel` type and `favorite_models` config key.
+- Model picker menu (`%menu`) now uses favorites when configured, otherwise falls back to the static default list.
+
+### Misc
+
+- Fixed pre-existing build issues in `internal/memory` (unused import, flaky ordering test).
+
 ## v0.3.2 — 2026-07-06
 
 ### Provider / model / API-key selection overhaul

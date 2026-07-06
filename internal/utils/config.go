@@ -13,6 +13,18 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// FavoriteModel describes a model the user wants to see in the model picker menu.
+type FavoriteModel struct {
+	// Model name, e.g. "codestral-latest" or "qwen2.5-coder:14b"
+	Name string `yaml:"name"`
+
+	// Provider the model belongs to (optional; inferred from name if empty)
+	Provider string `yaml:"provider,omitempty"`
+
+	// BaseURL override for this model (optional)
+	BaseURL string `yaml:"base_url,omitempty"`
+}
+
 // Config holds all configuration for the interpreter.
 // Fields map to config.yaml keys (see config.example.yaml).
 type Config struct {
@@ -44,6 +56,10 @@ type Config struct {
 
 	// Custom system prompt (empty = use built-in default)
 	SystemPrompt string `yaml:"system_prompt"`
+
+	// Favorite models shown in the model picker menu.
+	// When empty, the built-in default list is used.
+	FavoriteModels []FavoriteModel `yaml:"favorite_models,omitempty"`
 
 	// Voice / Audio Configuration
 	Voice VoiceConfig `yaml:",inline"`
@@ -127,6 +143,14 @@ type ProviderInfo struct {
 // bigPickleDefaultURL is the historical default base URL.
 // It is used to decide whether a base URL is still "unset" and can be replaced.
 const bigPickleDefaultURL = "https://opencode.ai/zen/v1"
+
+// AllProviders returns a copy of the supported provider list.
+// Useful for UI dashboards that want to enumerate all providers.
+func AllProviders() []ProviderInfo {
+	out := make([]ProviderInfo, len(providers))
+	copy(out, providers)
+	return out
+}
 
 // providers is the source of truth for supported LLM providers.
 // Order matters for auto-detection: earlier entries are preferred when multiple
@@ -601,7 +625,7 @@ func matchesAlias(name string, p ProviderInfo) bool {
 func ApplyProviderDefaults(cfg *Config) {
 	// 1. Detect provider from explicit model-name hints when no explicit provider is set.
 	if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-		if detected := detectProviderFromModel(cfg.Model); detected != "" {
+		if detected := DetectProviderFromModel(cfg.Model); detected != "" {
 			cfg.Provider = detected
 		}
 	}
@@ -634,16 +658,16 @@ func ApplyProviderDefaults(cfg *Config) {
 // Use this for runtime model switches (e.g. %model command or interactive menu).
 func SwitchModel(cfg *Config, model string) {
 	cfg.Model = model
-	if detected := detectProviderFromModel(model); detected != "" {
+	if detected := DetectProviderFromModel(model); detected != "" {
 		cfg.Provider = detected
 	}
 	ApplyProviderDefaults(cfg)
 }
 
-// detectProviderFromModel returns a provider guess based on the model name.
+// DetectProviderFromModel returns a provider guess based on the model name.
 // It is used to switch provider/base URL automatically when the user changes
 // the model at runtime or via env vars.
-func detectProviderFromModel(model string) string {
+func DetectProviderFromModel(model string) string {
 	m := strings.ToLower(model)
 	if m == "" {
 		return ""

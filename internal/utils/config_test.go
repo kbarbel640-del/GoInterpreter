@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // clearProviderEnv unsets all provider-related env vars used by the config loader.
@@ -308,9 +310,9 @@ func TestDetectProviderFromModel(t *testing.T) {
 		{"unknown-model", ""},
 	}
 	for _, tc := range cases {
-		got := detectProviderFromModel(tc.model)
+		got := DetectProviderFromModel(tc.model)
 		if got != tc.want {
-			t.Errorf("detectProviderFromModel(%q) = %q, want %q", tc.model, got, tc.want)
+			t.Errorf("DetectProviderFromModel(%q) = %q, want %q", tc.model, got, tc.want)
 		}
 	}
 }
@@ -388,6 +390,31 @@ func TestLoadEnvVars_ProviderDetectedFromModelEnv(t *testing.T) {
 	}
 	if cfg.Model != "codestral-latest" {
 		t.Errorf("expected model=codestral-latest, got %q", cfg.Model)
+	}
+}
+
+func TestFavoriteModelYAMLRoundtrip(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.FavoriteModels = []FavoriteModel{
+		{Name: "codestral-latest", Provider: "mistral"},
+		{Name: "qwen2.5-coder:14b", Provider: "ollama"},
+	}
+
+	data, err := yaml.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("marshal config: %v", err)
+	}
+
+	var parsed Config
+	if err := yaml.Unmarshal(data, &parsed); err != nil {
+		t.Fatalf("unmarshal config: %v", err)
+	}
+
+	if len(parsed.FavoriteModels) != 2 {
+		t.Fatalf("expected 2 favorites, got %d", len(parsed.FavoriteModels))
+	}
+	if parsed.FavoriteModels[0].Name != "codestral-latest" || parsed.FavoriteModels[0].Provider != "mistral" {
+		t.Errorf("first favorite mismatch: %+v", parsed.FavoriteModels[0])
 	}
 }
 

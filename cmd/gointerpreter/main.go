@@ -7,19 +7,22 @@ import (
 	"fmt"
 	"os"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/fatih/color"
 
 	"github.com/kbarbel640-del/GoInterpreter/internal/llm"
 	"github.com/kbarbel640-del/GoInterpreter/internal/terminal"
+	"github.com/kbarbel640-del/GoInterpreter/internal/terminal/dashboard"
 	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
 )
 
-var version = "0.3.2"
+var version = "0.4.0"
 
 func main() {
 	// CLI flags (override config)
 	var (
 		showVersion  = flag.Bool("version", false, "Print version and exit")
+		dashboardFlag = flag.Bool("dashboard", false, "Open the TUI config dashboard and exit")
 		provider     = flag.String("provider", "", "LLM provider (e.g. opencode, anthropic, mistral, groq)")
 		model        = flag.String("model", "", "Model name")
 		apiKey       = flag.String("api-key", "", "API key")
@@ -43,6 +46,18 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
 		os.Exit(1)
+	}
+
+	// Open dashboard if requested and exit.
+	if *dashboardFlag {
+		m := dashboard.New(cfg)
+		if _, err := tea.NewProgram(m).Run(); err != nil {
+			fmt.Fprintf(os.Stderr, "Dashboard error: %v\n", err)
+			os.Exit(1)
+		}
+		utils.ApplyProviderDefaults(cfg)
+		fmt.Printf("Config saved. Active provider: %s | model: %s\n", cfg.Provider, cfg.Model)
+		return
 	}
 
 	// Apply CLI overrides

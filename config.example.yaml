@@ -189,6 +189,18 @@ safe_mode: true
 # Custom system prompt (leave empty for default)
 system_prompt: ""
 
+# Favorite models shown in the model picker (%menu). When empty, a built-in
+# default list is used. Each entry needs a model name; provider is optional
+# and inferred from the name if omitted.
+#
+# favorite_models:
+#   - name: codestral-latest
+#     provider: mistral
+#   - name: qwen2.5-coder:14b
+#     provider: ollama
+#   - name: big-pickle
+#     provider: bigpickle
+
 # =============================================================================
 # VOICE - Audio Synthesis & Transcription
 # =============================================================================

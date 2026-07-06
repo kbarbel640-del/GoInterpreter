@@ -66,6 +66,8 @@ ANTHROPIC_API_KEY=sk-ant-... ./bin/gointerpreter
 | `%auto` | Toggle auto-run (skip permission prompts) |
 | `%model` | Show current provider/model/URL |
 | `%model <name>` | Switch model mid-session |
+| `%dashboard` | TUI dashboard: providers, API keys, favorite models |
+| `%menu` | Interactive settings menu |
 | `%save [file]` | Save history to JSON (default: history.json) |
 | `%load [file]` | Restore history from JSON |
 | `%exit` | Exit |
@@ -141,6 +143,40 @@ max_context_tokens: 8000  # auto-trim if over
 ```
 
 **Source of truth for all providers:** https://kbarbel640-del.github.io/ai-provider-registry/
+
+---
+
+## Config Dashboard
+
+Open the interactive TUI configurator with:
+
+```bash
+./bin/gointerpreter
+%dashboard
+```
+
+Or launch directly:
+
+```bash
+./bin/gointerpreter --dashboard   # if implemented as CLI flag
+```
+
+The dashboard has four tabs:
+
+1. **Provider** — pick the active provider
+2. **API Keys** — enter keys per provider (masked; only the active provider's key is saved)
+3. **Models** — manage a favorite-model list; only favorites appear in `%menu`
+4. **Preview & Save** — YAML preview and `ctrl+s` to write `config.yaml`
+
+Favorite models in `config.yaml`:
+
+```yaml
+favorite_models:
+  - name: codestral-latest
+    provider: mistral
+  - name: qwen2.5-coder:14b
+    provider: ollama
+```
 
 ---
 
