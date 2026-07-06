@@ -49,3 +49,16 @@ func AskPermission(language, code string, warnings []string) (bool, error) {
 	input = strings.TrimSpace(strings.ToLower(input))
 	return input == "y" || input == "yes", nil
 }
+
+// promptConfirm zeigt eine allgemeine Ja/Nein-Frage und gibt true bei Zustimmung.
+func promptConfirm(msg string) bool {
+	fmt.Printf("\n%s [y/N] ", msg)
+	var input string
+	_, err := fmt.Scanln(&input)
+	if err != nil {
+		fmt.Println()
+		return false
+	}
+	input = strings.TrimSpace(strings.ToLower(input))
+	return input == "y" || input == "yes"
+}

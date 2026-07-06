@@ -89,8 +89,14 @@ OCR auf vorhandener Datei + Suche:
     print(format_search_results(treffer, 'Modell'))
 
 **Fehlerbehandlung:** Die Funktionen werfen Exceptions bei fehlenden
-Dateien, fehlenden Bibliotheken oder OCR-Fehlern. Dein Python-Code
-sollte diese nicht gesondert fangen - der Interpreter zeigt sie an.
+Dateien, fehlenden Bibliotheken oder OCR-Fehlern. Der GoInterpreter
+erkennt fehlende Abhaengigkeiten automatisch und bietet an, sie zu
+installieren (Python-Pakete via pip, System-Pakete via apt). Du musst
+dich darum nicht kuemmern - schreib einfach den Python-Code wie
+beschrieben. Der Interpreter fragt den User ggf. um Erlaubnis und
+installiert alles Notwendige, bevor dein Code ausgefuehrt wird.
+Alternativ kann der User jederzeit '%setup' eingeben, um die
+Abhaengigkeiten zu pruefen und zu installieren.
 
 ### 🎯 MOTTO:
 "Klick. Eingabe. Fertig."

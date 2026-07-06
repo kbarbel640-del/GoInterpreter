@@ -37,6 +37,7 @@ func (r *REPL) handleMagic(input string) bool {
 		yellow.Printf("  %%save [file]      - Save history to JSON (default history.json)\n")
 		yellow.Printf("  %%load [file]      - Load history from JSON\n")
 		yellow.Printf("  %%exit             - Exit interpreter\n")
+		yellow.Printf("  %%setup            - Check & install screenshot-Abhaengigkeiten\n")
 
 	case "reset":
 		r.interp.Reset()
@@ -160,6 +161,14 @@ func (r *REPL) handleMagic(input string) bool {
 			red.Printf("Load failed: %v\n", err)
 		} else {
 			yellow.Printf("History loaded from %s (%d messages)\n", path, len(r.interp.Messages))
+		}
+
+	case "setup":
+		yellow.Println("Pruefe Screenshot-Abhaengigkeiten...")
+		if r.interp.EnsureScreenshotDeps() {
+			green.Println("Alle Abhaengigkeiten vorhanden.")
+		} else {
+			red.Println("Abhaengigkeiten unvollstaendig.")
 		}
 
 	case "exit":

@@ -42,6 +42,7 @@ func NewREPL(cfg *utils.Config) (*REPL, error) {
 
 	interp := core.New(cfg)
 	interp.AskPermission = AskPermission
+	interp.PromptConfirm = promptConfirm
 
 	r := &REPL{
 		interp:   interp,

@@ -94,6 +94,203 @@ def _resolve_path(path: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Dependency Checking & Installation
+# ---------------------------------------------------------------------------
+
+def check_dependencies() -> dict:
+    """
+    Prueft alle benoetigten Abhaengigkeiten fuer Screenshot + OCR.
+
+    Returns:
+        Dict mit Struktur::
+
+            {
+                "all_ok": bool,
+                "pip_missing": [str, ...],     # fehlende Python-Pakete
+                "system_missing": [str, ...],  # fehlende System-Pakete
+                "binary_missing": [str, ...],  # fehlende System-Binaere
+                "details": str,                # menschenlesbare Zusammenfassung
+            }
+    """
+    result = {
+        "all_ok": True,
+        "pip_missing": [],
+        "system_missing": [],
+        "binary_missing": [],
+        "details": "",
+    }
+
+    # --- Python-Pakete ---
+    if not _check_pil():
+        result["pip_missing"].append("pillow")
+    if not _check_pyautogui():
+        result["pip_missing"].append("pyautogui")
+    if not _check_pytesseract():
+        result["pip_missing"].append("pytesseract")
+
+    # --- System-Binaere ---
+    for binary in ["tesseract"]:
+        if not _check_binary(binary):
+            result["binary_missing"].append(binary)
+
+    # --- System-Pakete (apt) ---
+    if "tesseract" in result["binary_missing"]:
+        result["system_missing"].append("tesseract-ocr")
+        # Deutsche Sprache fuer OCR
+        result["system_missing"].append("tesseract-ocr-deu")
+
+    # --- Zusammenfassung ---
+    parts = []
+    if result["pip_missing"]:
+        parts.append(
+            "Python-Pakete: " + ", ".join(result["pip_missing"])
+            + " (pip install " + " ".join(result["pip_missing"]) + ")"
+        )
+    if result["system_missing"]:
+        parts.append(
+            "System-Pakete: " + ", ".join(result["system_missing"])
+            + " (sudo apt install " + " ".join(result["system_missing"]) + ")"
+        )
+    if result["binary_missing"]:
+        parts.append(
+            "Binaere: " + ", ".join(result["binary_missing"])
+        )
+
+    result["all_ok"] = not (result["pip_missing"] or result["system_missing"]
+                            or result["binary_missing"])
+    result["details"] = ("Alle Abhaengigkeiten vorhanden."
+                         if result["all_ok"]
+                         else "Fehlende Abhaengigkeiten:\n" + "\n".join(parts))
+    return result
+
+
+def _check_binary(name: str) -> bool:
+    """Prueft, ob ein System-Binaer im PATH existiert."""
+    try:
+        result = subprocess.run(
+            ["which", name],
+            capture_output=True,
+            check=False,
+            timeout=5,
+        )
+        return result.returncode == 0
+    except Exception:
+        return False
+
+
+def install_missing(report: dict = None) -> dict:
+    """
+    Installiert fehlende Abhaengigkeiten.
+    Wenn kein Report uebergeben wird, wird vorher check_dependencies() gerufen.
+
+    Args:
+        report: Dict von check_dependencies() oder None.
+
+    Returns:
+        Dict mit Installations-Ergebnis::
+
+            {
+                "success": bool,
+                "installed_pip": [str, ...],
+                "installed_system": [str, ...],
+                "errors": [str, ...],
+            }
+    """
+    if report is None:
+        report = check_dependencies()
+
+    result = {
+        "success": True,
+        "installed_pip": [],
+        "installed_system": [],
+        "errors": [],
+    }
+
+    # 1) System-Pakete via apt (sudo)
+    if report.get("system_missing"):
+        pkg_list = list(dict.fromkeys(report["system_missing"]))  # unique, Reihenfolge erhalten
+        try:
+            subprocess.run(
+                ["sudo", "apt", "install", "-y"] + pkg_list,
+                check=True,
+                capture_output=True,
+                timeout=120,
+            )
+            result["installed_system"] = pkg_list
+        except subprocess.CalledProcessError as e:
+            result["success"] = False
+            result["errors"].append(
+                f"apt install fehlgeschlagen: {e.stderr.decode()}"
+            )
+        except Exception as e:
+            result["success"] = False
+            result["errors"].append(f"apt install Fehler: {e}")
+
+    # 2) Python-Pakete via pip (--break-system-packages fuer Debian-Umgebungen)
+    if report.get("pip_missing"):
+        for pkg in report["pip_missing"]:
+            try:
+                # Zuerst versuchen mit --user, Fallback mit --break-system-packages
+                try:
+                    subprocess.run(
+                        [sys.executable, "-m", "pip", "install", "--user", pkg],
+                        check=True,
+                        capture_output=True,
+                        timeout=60,
+                    )
+                except subprocess.CalledProcessError:
+                    subprocess.run(
+                        [sys.executable, "-m", "pip", "install",
+                         "--break-system-packages", pkg],
+                        check=True,
+                        capture_output=True,
+                        timeout=60,
+                    )
+                result["installed_pip"].append(pkg)
+            except subprocess.CalledProcessError as e:
+                result["success"] = False
+                result["errors"].append(
+                    f"pip install {pkg} fehlgeschlagen: {e.stderr.decode()}"
+                )
+            except Exception as e:
+                result["success"] = False
+                result["errors"].append(f"pip install {pkg} Fehler: {e}")
+
+    # Nach Installation die Caches zurücksetzen, damit _check_* erneut prüft
+    global _HAS_PYAUTOGUI, _HAS_PYTESSERACT, _HAS_EASYOCR, _HAS_PIL
+    _HAS_PYAUTOGUI = None
+    _HAS_PYTESSERACT = None
+    _HAS_EASYOCR = None
+    _HAS_PIL = None
+
+    return result
+
+
+def ensure_dependencies() -> dict:
+    """
+    check_dependencies() + ggf. install_missing() in einem Aufruf.
+    Gibt ein Dict mit Status und Details zurueck.
+    """
+    report = check_dependencies()
+    if report["all_ok"]:
+        return {"status": "ok", "details": "Alle Abhaengigkeiten vorhanden."}
+
+    install_result = install_missing(report)
+    if install_result["success"]:
+        # Nochmal prüfen ob wirklich alles da ist
+        final = check_dependencies()
+        if final["all_ok"]:
+            return {"status": "installed", "details": install_result}
+        else:
+            return {"status": "partial", "details": {
+                "install": install_result,
+                "remaining": final,
+            }}
+    else:
+        return {"status": "failed", "details": install_result}
+
+
+# ---------------------------------------------------------------------------
 # 1. Screenshot
 # ---------------------------------------------------------------------------
 

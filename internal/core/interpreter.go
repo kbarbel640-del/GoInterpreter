@@ -21,6 +21,10 @@ import (
 // Injected by the caller to avoid import cycles with the terminal package.
 type PermissionFunc func(language, code string, warnings []string) (bool, error)
 
+// ConfirmFunc is called for generic yes/no prompts (e.g. dependency installation).
+// Returns true if the user approves.
+type ConfirmFunc func(msg string) bool
+
 // Interpreter orchestrates the LLM ↔ executor loop.
 type Interpreter struct {
 	Config        *utils.Config
@@ -28,8 +32,12 @@ type Interpreter struct {
 	Executor      executor.Executor
 	Messages      []messages.Message
 	AskPermission PermissionFunc  // nil = always deny (safe default)
+	PromptConfirm ConfirmFunc     // nil = skip non-code prompts (safe default)
 	OnToken       func(string)    // called for each streamed text token; nil = no streaming display
 	TotalUsage    llm.Usage
+
+	// Internal: tracks whether screenshot deps have been checked.
+	screenshotDepsChecked bool
 }
 
 // New creates a ready-to-use Interpreter with default executor.
@@ -168,6 +176,61 @@ func (i *Interpreter) readStream(ch <-chan llm.StreamChunk) (string, []llm.ToolC
 	return textBuf.String(), finalToolCalls, nil
 }
 
+// EnsureScreenshotDeps checks and optionally installs missing screenshot
+// dependencies (pyautogui, pytesseract, tesseract-ocr, etc.).
+// Returns true if all deps are available after the call.
+func (i *Interpreter) EnsureScreenshotDeps() bool {
+	if i.screenshotDepsChecked {
+		return true
+	}
+
+	moduleDir := executor.FindModuleDir()
+	report, err := executor.CheckScreenshotDeps(moduleDir)
+	if err != nil {
+		if i.Config.Verbose {
+			fmt.Fprintf(os.Stderr, "  [deps] check error: %v\n", err)
+		}
+		return false
+	}
+
+	if report.AllOK {
+		if i.Config.Verbose {
+			fmt.Fprintf(os.Stderr, "  [deps] screenshot-Abhaengigkeiten OK\n")
+		}
+		i.screenshotDepsChecked = true
+		return true
+	}
+
+	// Dependencies missing — show user what's needed.
+	fmt.Fprintf(os.Stderr, "\n  Fehlende Abhaengigkeiten fuer Screenshot-Funktionen:\n%s\n\n", report.Details)
+
+	if i.PromptConfirm == nil {
+		fmt.Fprintf(os.Stderr, "  Nutze %%setup zur Installation.\n")
+		return false
+	}
+
+	ok := i.PromptConfirm("Soll ich die fehlenden Pakete automatisch installieren?")
+	if !ok {
+		fmt.Fprintf(os.Stderr, "  Installation abgelehnt.\n")
+		return false
+	}
+
+	instResult := executor.InstallScreenshotDeps(report, func(msg string) bool {
+		return i.PromptConfirm(msg)
+	})
+
+	if instResult.Success {
+		i.screenshotDepsChecked = true
+		fmt.Fprintf(os.Stderr, "  Abhaengigkeiten erfolgreich installiert.\n")
+		return true
+	}
+
+	for _, e := range instResult.Errors {
+		fmt.Fprintf(os.Stderr, "  Fehler: %s\n", e)
+	}
+	return false
+}
+
 // executeToolCall runs a single tool call (with permission check + security scan).
 func (i *Interpreter) executeToolCall(call llm.ToolCall) (string, error) {
 	var language, code string
@@ -216,7 +279,45 @@ func (i *Interpreter) executeToolCall(call llm.ToolCall) (string, error) {
 		return fmt.Sprintf("Execution failed: %v", err), nil
 	}
 
+	// Auto-detect missing screenshot dependencies and offer to install.
+	if language == "python" && !i.screenshotDepsChecked {
+		output := result.Output + " " + result.Error
+		if depHintInOutput(output) {
+			fmt.Fprintf(os.Stderr, "\n  Erkannt: Fehlende Abhaengigkeiten fuer Screenshot-Funktionen.\n")
+			if i.EnsureScreenshotDeps() {
+				fmt.Fprintf(os.Stderr, "  Wiederhole den Befehl...\n")
+				result, err = i.Executor.Execute(language, code)
+				if err != nil {
+					return fmt.Sprintf("Execution failed: %v", err), nil
+				}
+			}
+		}
+	}
+
 	return formatResult(result), nil
+}
+
+// depHintInOutput checks if a tool call output hints at missing screenshot deps.
+func depHintInOutput(output string) bool {
+	hints := []string{
+		"No module named 'pyautogui'",
+		"No module named 'pytesseract'",
+		"No module named 'PIL'",
+		"No module named 'Image'",
+		"tesseract is not installed",
+		"TesseractNotFoundError",
+		"pyautogui ist nicht installiert",
+		"pytesseract ist nicht installiert",
+		"Pillow (PIL) ist nicht installiert",
+		"gointerpreter_screenshot",
+	}
+	lower := strings.ToLower(output)
+	for _, hint := range hints {
+		if strings.Contains(lower, strings.ToLower(hint)) {
+			return true
+		}
+	}
+	return false
 }
 
 // Reset clears the conversation history.
