@@ -94,6 +94,9 @@ func main() {
 		}
 		fmt.Printf("  SafeMode: %s | MaxTokens: %d | Temp: %.1f\n",
 			cfg.SafeMode, cfg.MaxTokens, cfg.Temperature)
+		fmt.Printf("  Voice:    mode=%v narrator=%v transcriber=%s tts=%s\n",
+			cfg.Voice.VoiceModeEnabled, cfg.Voice.NarratorEnabled,
+			cfg.Voice.ActiveTranscribeModel, cfg.Voice.ActiveTTSModel)
 		fmt.Println()
 	}
 

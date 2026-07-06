@@ -44,6 +44,67 @@ type Config struct {
 
 	// Custom system prompt (empty = use built-in default)
 	SystemPrompt string `yaml:"system_prompt"`
+
+	// Voice / Audio Configuration
+	Voice VoiceConfig `yaml:",inline"`
+}
+
+// VoiceConfig holds speech synthesis and recognition settings.
+// Fields are inlined to match the flat YAML structure. See config.example.yaml.
+type VoiceConfig struct {
+	VoiceModeEnabled     bool                 `yaml:"voice_mode_enabled"`
+	NarratorEnabled      bool                 `yaml:"narrator_enabled"`
+	ActiveTranscribeModel string              `yaml:"active_transcribe_model"`
+	ActiveTTSModel       string              `yaml:"active_tts_model"`
+	TranscribeProviders  []TranscribeProvider `yaml:"transcribe_providers"`
+	TranscribeModels     []TranscribeModel    `yaml:"transcribe_models"`
+	TTSProviders         []TTSProvider        `yaml:"tts_providers"`
+	TTSModels            []TTSModel           `yaml:"tts_models"`
+	Audio                AudioConfig          `yaml:"audio"`
+}
+
+// TranscribeProvider defines a speech-to-text provider.
+type TranscribeProvider struct {
+	Name    string `yaml:"name"`
+	APIBase string `yaml:"api_base"`
+	APIKey  string `yaml:"api_key"`
+	Client  string `yaml:"client"`
+}
+
+// TranscribeModel defines a specific transcription model configuration.
+type TranscribeModel struct {
+	Name                   string `yaml:"name"`
+	Provider               string `yaml:"provider"`
+	Alias                  string `yaml:"alias"`
+	SampleRate             int    `yaml:"sample_rate"`
+	Encoding               string `yaml:"encoding"`
+	Language               string `yaml:"language"`
+	TargetStreamingDelayMs int    `yaml:"target_streaming_delay_ms"`
+}
+
+// TTSProvider defines a text-to-speech provider.
+type TTSProvider struct {
+	Name    string `yaml:"name"`
+	APIBase string `yaml:"api_base"`
+	APIKey  string `yaml:"api_key"`
+	Client  string `yaml:"client"`
+}
+
+// TTSModel defines a specific TTS model configuration.
+type TTSModel struct {
+	Name           string `yaml:"name"`
+	Provider       string `yaml:"provider"`
+	Alias          string `yaml:"alias"`
+	Voice          string `yaml:"voice"`
+	ResponseFormat string `yaml:"response_format"`
+}
+
+// AudioConfig defines audio device settings.
+type AudioConfig struct {
+	InputDevice   string  `yaml:"input_device"`
+	OutputDevice  string  `yaml:"output_device"`
+	InputVolume   float64 `yaml:"input_volume"`
+	OutputVolume  float64 `yaml:"output_volume"`
 }
 
 // DefaultConfig returns the default configuration targeting Big Pickle.
@@ -61,6 +122,18 @@ func DefaultConfig() *Config {
 		SafeMode:         "ask",
 		MaxOutput:        2800,
 		MaxContextTokens: 0, // 0 = disabled; set via MAX_CONTEXT_TOKENS env or config
+
+		// Voice defaults (voice_mode disabled by default)
+		Voice: VoiceConfig{
+			VoiceModeEnabled:     false,
+			NarratorEnabled:      false,
+			ActiveTranscribeModel: "voxtral-realtime",
+			ActiveTTSModel:       "voxtral-tts",
+			Audio: AudioConfig{
+				InputVolume:  1.0,
+				OutputVolume: 1.0,
+			},
+		},
 	}
 }
 

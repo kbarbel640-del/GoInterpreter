@@ -11,6 +11,7 @@ import (
 
 	"github.com/kbarbel640-del/GoInterpreter/internal/core"
 	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
+	"github.com/kbarbel640-del/GoInterpreter/internal/voice"
 )
 
 var (
@@ -23,9 +24,12 @@ var (
 
 // REPL is the Read-Eval-Print Loop for the interactive terminal.
 type REPL struct {
-	interp   *core.Interpreter
-	renderer *Renderer
-	rl       *readline.Instance
+	interp      *core.Interpreter
+	renderer    *Renderer
+	rl          *readline.Instance
+	voiceMgr    *voice.EngineManager
+	voiceActive bool // set via %voice toggle
+	narrate     bool // set via %narrator toggle
 }
 
 // NewREPL creates a new REPL backed by a fully wired Interpreter.
@@ -44,10 +48,23 @@ func NewREPL(cfg *utils.Config) (*REPL, error) {
 	interp.AskPermission = AskPermission
 	interp.PromptConfirm = promptConfirm
 
+	// Initialize voice engines (may be no-ops if disabled).
+	voiceMgr, err := voice.NewEngineManager(cfg)
+	if err != nil {
+		// Voice initialization failed — log but don't block startup.
+		if cfg.Verbose {
+			red.Printf("  Voice init: %v\n", err)
+		}
+		voiceMgr = &voice.EngineManager{}
+	}
+
 	r := &REPL{
-		interp:   interp,
-		renderer: NewRenderer(),
-		rl:       rl,
+		interp:      interp,
+		renderer:    NewRenderer(),
+		rl:          rl,
+		voiceMgr:    voiceMgr,
+		voiceActive: cfg.Voice.VoiceModeEnabled,
+		narrate:     cfg.Voice.NarratorEnabled,
 	}
 	r.configureDisplay()
 	return r, nil
@@ -111,25 +128,37 @@ func (r *REPL) Run() error {
 func (r *REPL) runChat(input string) {
 	fmt.Println()
 
+	var response string
+	var err error
+
 	if r.renderer.Enabled() {
 		// Glamour mode: show "thinking" indicator, then render full response.
 		dim.Print("  ⚙ thinking...")
-		resp, err := r.interp.Chat(input)
+		response, err = r.interp.Chat(input)
 		// Clear the indicator line.
 		fmt.Print("\r\033[K")
 		if err != nil {
 			red.Printf("Error: %v\n", err)
 			return
 		}
-		fmt.Println(r.renderer.Render(resp))
+		fmt.Println(r.renderer.Render(response))
 	} else {
 		// Streaming mode: OnToken prints tokens live, just add spacing.
-		_, err := r.interp.Chat(input)
+		response, err = r.interp.Chat(input)
 		if err != nil {
 			fmt.Println()
 			red.Printf("Error: %v\n", err)
 			return
 		}
 		fmt.Println()
+	}
+
+	// Speak the response if narrator is enabled.
+	if r.narrate && response != "" && r.voiceMgr != nil && r.voiceMgr.TTS != nil {
+		go func(text string) {
+			if err := r.voiceMgr.TTS.Speak(text); err != nil {
+				red.Printf("  [voice] TTS error: %v\n", err)
+			}
+		}(response)
 	}
 }

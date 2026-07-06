@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/kbarbel640-del/GoInterpreter/internal/llm"
+	"github.com/kbarbel640-del/GoInterpreter/internal/voice"
 )
 
 // handleMagic processes a magic command and returns true if the REPL should exit.
@@ -38,6 +39,10 @@ func (r *REPL) handleMagic(input string) bool {
 		yellow.Printf("  %%load [file]      - Load history from JSON\n")
 		yellow.Printf("  %%exit             - Exit interpreter\n")
 		yellow.Printf("  %%setup            - Check & install screenshot-Abhaengigkeiten\n")
+		yellow.Printf("  %%voice            - Toggle voice input mode (Spracheingabe)\n")
+		yellow.Printf("  %%narrator         - Toggle narration (Antworten vorlesen)\n")
+		yellow.Printf("  %%listen [sek]     - Nimm Sprach-eingabe auf (default 5s)\n")
+		yellow.Printf("  %%speak <text>     - Sag den Text per TTS (lokal oder Mistral)\n")
 
 	case "reset":
 		r.interp.Reset()
@@ -169,6 +174,81 @@ func (r *REPL) handleMagic(input string) bool {
 			green.Println("Alle Abhaengigkeiten vorhanden.")
 		} else {
 			red.Println("Abhaengigkeiten unvollstaendig.")
+		}
+
+	case "voice":
+		r.voiceActive = !r.voiceActive
+		if r.voiceActive {
+			if r.voiceMgr.Transcriber == nil {
+				red.Println("Voice input not available — no transcriber configured.")
+				r.voiceActive = false
+			} else {
+				yellow.Println("Voice input ON. Use %%listen to record speech.")
+			}
+		} else {
+			yellow.Println("Voice input OFF.")
+		}
+
+	case "narrator":
+		r.narrate = !r.narrate
+		if r.narrate {
+			if r.voiceMgr.TTS == nil {
+				red.Println("Narration not available — no TTS engine configured.")
+				r.narrate = false
+			} else {
+				green.Printf("Narration ON — answers will be spoken via %s", r.voiceMgr.TTS.Name())
+			}
+		} else {
+			yellow.Println("Narration OFF.")
+		}
+
+	case "listen":
+		if !r.voiceActive || r.voiceMgr.Transcriber == nil {
+			red.Println("Voice input is not active. Use %%voice to enable.")
+			break
+		}
+		seconds := 5
+		if len(args) > 0 {
+			fmt.Sscan(args[0], &seconds)
+		}
+		if seconds < 1 || seconds > 30 {
+			seconds = 5
+		}
+		yellow.Printf("Recording for %d seconds... (speak now)", seconds)
+		wavPath, err := voice.RecordAudio(seconds, r.voiceMgr.Config.Audio.InputDevice)
+		if err != nil {
+			red.Printf("Recording failed: %v\n", err)
+			break
+		}
+		green.Println("Recording finished. Transcribing...")
+		text, err := r.voiceMgr.Transcriber.TranscribeFile(wavPath)
+		// Clean up temp file
+		voice.CleanupFile(wavPath)
+		if err != nil {
+			red.Printf("Transcription failed: %v\n", err)
+			break
+		}
+		if text == "" {
+			yellow.Println("No speech detected.")
+			break
+		}
+		cyan.Printf("You said: %s\n", text)
+		// Feed the transcribed text to the interpreter
+		r.runChat(text)
+
+	case "speak":
+		if len(args) == 0 {
+			red.Println("Usage: %%speak <text>")
+			break
+		}
+		if r.voiceMgr.TTS == nil {
+			red.Println("No TTS engine configured.")
+			break
+		}
+		text := strings.Join(args, " ")
+		yellow.Printf("Speaking: %s\n", text)
+		if err := r.voiceMgr.TTS.Speak(text); err != nil {
+			red.Printf("TTS error: %v\n", err)
 		}
 
 	case "exit":
