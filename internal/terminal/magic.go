@@ -43,6 +43,7 @@ func (r *REPL) handleMagic(input string) bool {
 		yellow.Printf("  %%narrator         - Toggle narration (Antworten vorlesen)\n")
 		yellow.Printf("  %%listen [sek]     - Nimm Sprach-eingabe auf (default 5s)\n")
 		yellow.Printf("  %%speak <text>     - Sag den Text per TTS (lokal oder Mistral)\n")
+		yellow.Printf("  %%menu             - Interaktives Menü für Einstellungen\n")
 
 	case "reset":
 		r.interp.Reset()
@@ -250,6 +251,9 @@ func (r *REPL) handleMagic(input string) bool {
 		if err := r.voiceMgr.TTS.Speak(text); err != nil {
 			red.Printf("TTS error: %v\n", err)
 		}
+
+	case "menu":
+		ShowMainMenu(r.interp.Config, r.interp, r.voiceMgr)
 
 	case "exit":
 		return true
