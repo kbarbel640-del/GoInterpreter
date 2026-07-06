@@ -3,10 +3,12 @@
 package voice
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 // RecordAudio records audio from the default microphone using arecord.
@@ -30,10 +32,11 @@ func RecordAudio(durationSec int, device string) (string, error) {
 	args = append(args, outPath)
 
 	cmd := exec.Command("arecord", args...)
-	cmd.Stderr = os.Stderr
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("audio recording failed (arecord): %w", err)
+		return "", fmt.Errorf("audio recording failed (arecord): %w (%s)", err, strings.TrimSpace(stderr.String()))
 	}
 	return outPath, nil
 }
@@ -55,9 +58,11 @@ func RecordAudioStream(durationSec int, device string) ([]byte, error) {
 	}
 
 	cmd := exec.Command("arecord", args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	data, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("audio recording failed (arecord): %w", err)
+		return nil, fmt.Errorf("audio recording failed (arecord): %w (%s)", err, strings.TrimSpace(stderr.String()))
 	}
 	return data, nil
 }
@@ -71,10 +76,11 @@ func PlayAudio(wavPath string, device string) error {
 	args = append(args, wavPath)
 
 	cmd := exec.Command("aplay", args...)
-	cmd.Stderr = os.Stderr
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("audio playback failed (aplay): %w", err)
+		return fmt.Errorf("audio playback failed (aplay): %w (%s)", err, strings.TrimSpace(stderr.String()))
 	}
 	return nil
 }
@@ -93,7 +99,8 @@ func PlayAudioData(wavData []byte, device string) error {
 	if err != nil {
 		return fmt.Errorf("aplay stdin pipe: %w", err)
 	}
-	cmd.Stderr = os.Stderr
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("aplay start: %w", err)
@@ -104,7 +111,10 @@ func PlayAudioData(wavData []byte, device string) error {
 	}
 	stdin.Close()
 
-	return cmd.Wait()
+	if err := cmd.Wait(); err != nil {
+		return fmt.Errorf("aplay playback failed: %w (%s)", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
 }
 
 // PlayAudioBytes writes audio bytes to a temp file and plays them with the first
@@ -155,8 +165,12 @@ func playAudioFile(path, device string) error {
 			continue
 		}
 		cmd := exec.Command(p.bin, p.args...)
-		cmd.Stderr = os.Stderr
-		return cmd.Run()
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("audio playback failed (%s): %w (%s)", p.bin, err, strings.TrimSpace(stderr.String()))
+		}
+		return nil
 	}
 	return fmt.Errorf("no audio player found (install ffplay, mpv, mpg123, or aplay)")
 }
@@ -169,6 +183,32 @@ func CheckAudioTools() error {
 		}
 	}
 	return nil
+}
+
+// HasAudioHardware checks whether ALSA can actually open the default PCM
+// device. This is useful for headless/VPS environments without a sound card.
+func HasAudioHardware() bool {
+	// First try a quick listing of playback cards.
+	if out, err := exec.Command("aplay", "-l").Output(); err == nil {
+		lines := strings.Split(string(out), "\n")
+		cardCount := 0
+		for _, line := range lines {
+			if strings.Contains(line, "card ") && strings.Contains(line, ":") {
+				cardCount++
+			}
+		}
+		if cardCount > 0 {
+			return true
+		}
+	}
+	// Fallback: try to open the default device for a very short playback.
+	cmd := exec.Command("aplay", "-q", "-d", "0", "/dev/zero")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err == nil {
+		return true
+	}
+	return false
 }
 
 // CleanupFile removes a temporary file, ignoring errors.

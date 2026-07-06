@@ -47,6 +47,14 @@ func NewEngineManager(cfg *utils.Config) (*EngineManager, error) {
 		return &EngineManager{Config: &voiceCfg}, nil
 	}
 
+	if !HasAudioHardware() {
+		fmt.Println("  [voice] Warning: no audio hardware detected (arecord/aplay unavailable). Disabling voice mode and narrator.")
+		voiceCfg.VoiceModeEnabled = false
+		voiceCfg.NarratorEnabled = false
+		cfg.Voice = voiceCfg
+		return &EngineManager{Config: &voiceCfg}, nil
+	}
+
 	var tr Transcriber
 	var tts TTSEngine
 	var raceTr *RaceTranscriber
