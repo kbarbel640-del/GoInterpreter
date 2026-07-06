@@ -65,6 +65,13 @@ func NewREPL(cfg *utils.Config) (*REPL, error) {
 		}
 	}
 
+	// Initialize macro recorder for automation.
+	if err := InitMacroRecorder(DefaultMacrosDir()); err != nil {
+		if cfg.Verbose {
+			red.Printf("  Macro recorder init: %v\n", err)
+		}
+	}
+
 	r := &REPL{
 		interp:      interp,
 		renderer:    NewRenderer(),

@@ -66,6 +66,16 @@ func (r *REPL) handleMagic(input string) bool {
 		yellow.Printf("  %%ns_load <ns> <key>         - Lade aus Namespace\n")
 		yellow.Printf("  %%ns_list <ns>              - Zeige alle Einträge im Namespace\n")
 		yellow.Printf("  %%ns_clear <ns>             - Lösche gesamten Namespace\n")
+		yellow.Printf("\n")
+		yellow.Printf("  Macro Recording:\n")
+		yellow.Printf("  %%macro_record <name>      - Starte Makro-Aufzeichnung\n")
+		yellow.Printf("  %%macro_stop              - Stoppe Aufzeichnung und speichere\n")
+		yellow.Printf("  %%macro_play <name>       - Spiele Makro ab\n")
+		yellow.Printf("  %%macro_list              - Zeige alle Makros\n")
+		yellow.Printf("  %%macro_delete <name>     - Lösche Makro\n")
+		yellow.Printf("  %%macro_info <name>       - Zeige Makro-Informationen\n")
+		yellow.Printf("  %%macro_speed [factor]    - Setze Abspielgeschwindigkeit (default: 1.0)\n")
+		yellow.Printf("  %%macro_status            - Zeige Aufzeichnungsstatus\n")
 
 	case "reset":
 		r.interp.Reset()
@@ -497,6 +507,86 @@ func (r *REPL) handleMagic(input string) bool {
 
 	case "exit":
 		return true
+
+	// Macro recording and playback
+	case "macro_record":
+		if len(args) == 0 {
+			red.Println("Usage: %%macro_record <name>")
+			break
+		}
+		name := args[0]
+		if err := MacroRecord(name); err != nil {
+			red.Printf("Macro record error: %v\n", err)
+		}
+
+	case "macro_stop":
+		if err := MacroStop(); err != nil {
+			red.Printf("Macro stop error: %v\n", err)
+		}
+
+	case "macro_play":
+		if len(args) == 0 {
+			red.Println("Usage: %%macro_play <name>")
+			break
+		}
+		name := args[0]
+		if err := MacroPlay(name); err != nil {
+			red.Printf("Macro play error: %v\n", err)
+		}
+
+	case "macro_list":
+		macros, err := MacroList()
+		if err != nil {
+			red.Printf("Macro list error: %v\n", err)
+			break
+		}
+		if len(macros) == 0 {
+			yellow.Println("No macros available.")
+		} else {
+			green.Println("Available macros:")
+			for _, macro := range macros {
+				fmt.Printf("  - %s\n", macro)
+			}
+		}
+
+	case "macro_delete":
+		if len(args) == 0 {
+			red.Println("Usage: %%macro_delete <name>")
+			break
+		}
+		name := args[0]
+		if err := MacroDelete(name); err != nil {
+			red.Printf("Macro delete error: %v\n", err)
+		}
+
+	case "macro_info":
+		if len(args) == 0 {
+			red.Println("Usage: %%macro_info <name>")
+			break
+		}
+		name := args[0]
+		if err := PrintMacroInfo(name); err != nil {
+			red.Printf("Macro info error: %v\n", err)
+		}
+
+	case "macro_speed":
+		speed := 1.0
+		if len(args) > 0 {
+			fmt.Sscan(args[0], &speed)
+		}
+		MacroSetSpeed(speed)
+
+	case "macro_status":
+		if IsRecording() {
+			name := GetCurrentMacroName()
+			if name == "" {
+				yellow.Println("Recording is active but no macro name set.")
+			} else {
+				yellow.Printf("Currently recording macro: %s\n", name)
+			}
+		} else {
+			yellow.Println("Not recording a macro.")
+		}
 
 	default:
 		red.Printf("Unknown magic command: %%%s\n", cmd)
