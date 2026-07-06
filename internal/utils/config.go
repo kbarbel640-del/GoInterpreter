@@ -190,111 +190,130 @@ func loadYAMLFile(path string, cfg *Config) error {
 // Supports many providers for easy free-tier switching.
 func loadEnvVars(cfg *Config) {
 	// === Base URL ===
+	// Generische BASE_URL ueberschreibt immer.
 	if v := os.Getenv("BASE_URL"); v != "" {
 		cfg.BaseURL = v
 		logEnv(cfg, "BASE_URL")
 	} else if v := os.Getenv("OPENCODE_API_URL"); v != "" {
 		cfg.BaseURL = v
 		logEnv(cfg, "OPENCODE_API_URL")
-	} else if v := os.Getenv("MISTRAL_API_URL"); v != "" {
-		cfg.BaseURL = v
-		logEnv(cfg, "MISTRAL_API_URL")
-	} else if v := os.Getenv("OLLAMA_API_URL"); v != "" {
-		cfg.BaseURL = v
-		logEnv(cfg, "OLLAMA_API_URL")
-	} else if v := os.Getenv("NVIDIA_API_URL"); v != "" {
-		cfg.BaseURL = v
-		logEnv(cfg, "NVIDIA_API_URL")
-	} else if v := os.Getenv("OPENROUTER_API_URL"); v != "" {
-		cfg.BaseURL = v
-		logEnv(cfg, "OPENROUTER_API_URL")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "openrouter"
+	}
+
+	// Provider-spezifische URLs nur anwenden, wenn der Provider passt oder leer ist.
+	setBaseURLIfProviderMatches := func(envVar, url string, providerCandidate ...string) {
+		if v := os.Getenv(envVar); v != "" {
+			for _, p := range providerCandidate {
+				if cfg.Provider == p || cfg.Provider == "" {
+					cfg.BaseURL = v
+					logEnv(cfg, envVar)
+					return
+				}
+			}
 		}
-	} else if v := os.Getenv("OPENCODE_API_URL"); v != "" {
-		cfg.BaseURL = v
-		logEnv(cfg, "OPENCODE_API_URL")
-	} else if v := os.Getenv("GROQ_API_URL"); v != "" {
-		cfg.BaseURL = v
-		logEnv(cfg, "GROQ_API_URL")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "groq"
-		}
-	} else if v := os.Getenv("OPENCODE_GO_API_URL"); v != "" {
-		cfg.BaseURL = v
-		logEnv(cfg, "OPENCODE_GO_API_URL")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "opencode-go"
-		}
-	} else if v := os.Getenv("ANTHROPIC_API_URL"); v != "" {
-		cfg.BaseURL = v
-		logEnv(cfg, "ANTHROPIC_API_URL")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "anthropic"
+	}
+
+	setBaseURLIfProviderMatches("MISTRAL_API_URL", "", "mistral")
+	setBaseURLIfProviderMatches("OLLAMA_API_URL", "", "ollama", "ollamacloud")
+	setBaseURLIfProviderMatches("NVIDIA_API_URL", "", "nvidia", "nim")
+	setBaseURLIfProviderMatches("GROQ_API_URL", "", "groq")
+	setBaseURLIfProviderMatches("OPENCODE_GO_API_URL", "", "opencode-go")
+	setBaseURLIfProviderMatches("ANTHROPIC_API_URL", "", "anthropic", "claude")
+
+	// OPENROUTER_API_URL switcht auch den Provider.
+	if v := os.Getenv("OPENROUTER_API_URL"); v != "" {
+		if cfg.Provider == "" || cfg.Provider == "bigpickle" || cfg.Provider == "openrouter" {
+			cfg.BaseURL = v
+			logEnv(cfg, "OPENROUTER_API_URL")
+			if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+				cfg.Provider = "openrouter"
+			}
 		}
 	}
 
 	// === API Key (many common names) ===
+	// Nur den zum Provider passenden Key verwenden.
+	// Bei BigPickle (Default) wird OHNE Key gearbeitet, wenn OPENCODE_API_KEY nicht gesetzt ist.
 	switch {
-	case os.Getenv("OPENCODE_API_KEY") != "":
-		cfg.APIKey = os.Getenv("OPENCODE_API_KEY")
-		logEnv(cfg, "OPENCODE_API_KEY")
-	case os.Getenv("BIGPICKLE_API_KEY") != "":
-		cfg.APIKey = os.Getenv("BIGPICKLE_API_KEY")
-		logEnv(cfg, "BIGPICKLE_API_KEY")
-	case os.Getenv("MISTRAL_API_KEY") != "":
-		cfg.APIKey = os.Getenv("MISTRAL_API_KEY")
-		logEnv(cfg, "MISTRAL_API_KEY")
-	case os.Getenv("NVIDIA_API_KEY") != "":
-		cfg.APIKey = os.Getenv("NVIDIA_API_KEY")
-		logEnv(cfg, "NVIDIA_API_KEY")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "nvidia"
+	case cfg.Provider == "bigpickle" || cfg.Provider == "opencode":
+		if v := os.Getenv("OPENCODE_API_KEY"); v != "" {
+			cfg.APIKey = v
+			logEnv(cfg, "OPENCODE_API_KEY")
 		}
-		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
-			cfg.BaseURL = "https://integrate.api.nvidia.com/v1"
+		// BigPickle/opencode funktioniert auch ohne Key — keine Fallbacks auf andere Provider.
+
+	case cfg.Provider == "mistral":
+		if v := os.Getenv("MISTRAL_API_KEY"); v != "" {
+			cfg.APIKey = v
+			logEnv(cfg, "MISTRAL_API_KEY")
 		}
-	case os.Getenv("OPENROUTER_API_KEY") != "":
-		cfg.APIKey = os.Getenv("OPENROUTER_API_KEY")
-		logEnv(cfg, "OPENROUTER_API_KEY")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "openrouter"
+
+	case cfg.Provider == "openrouter":
+		if v := os.Getenv("OPENROUTER_API_KEY"); v != "" {
+			cfg.APIKey = v
+			logEnv(cfg, "OPENROUTER_API_KEY")
 		}
 		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
 			cfg.BaseURL = "https://openrouter.ai/api/v1"
 		}
-	case os.Getenv("OPENAI_API_KEY") != "":
-		cfg.APIKey = os.Getenv("OPENAI_API_KEY")
-		logEnv(cfg, "OPENAI_API_KEY")
-	case os.Getenv("GROQ_API_KEY") != "":
-		cfg.APIKey = os.Getenv("GROQ_API_KEY")
-		logEnv(cfg, "GROQ_API_KEY")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "groq"
+
+	case cfg.Provider == "nvidia" || cfg.Provider == "nim":
+		if v := os.Getenv("NVIDIA_API_KEY"); v != "" {
+			cfg.APIKey = v
+			logEnv(cfg, "NVIDIA_API_KEY")
 		}
-	case os.Getenv("TOGETHER_API_KEY") != "":
-		cfg.APIKey = os.Getenv("TOGETHER_API_KEY")
-		logEnv(cfg, "TOGETHER_API_KEY")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "together"
+		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
+			cfg.BaseURL = "https://integrate.api.nvidia.com/v1"
 		}
-	case os.Getenv("CEREBRAS_API_KEY") != "":
-		cfg.APIKey = os.Getenv("CEREBRAS_API_KEY")
-		logEnv(cfg, "CEREBRAS_API_KEY")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "cerebras"
+
+	case cfg.Provider == "groq":
+		if v := os.Getenv("GROQ_API_KEY"); v != "" {
+			cfg.APIKey = v
+			logEnv(cfg, "GROQ_API_KEY")
 		}
-	case os.Getenv("OPENCODE_GO_API_KEY") != "":
-		cfg.APIKey = os.Getenv("OPENCODE_GO_API_KEY")
-		logEnv(cfg, "OPENCODE_GO_API_KEY")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "opencode-go"
+
+	case cfg.Provider == "together":
+		if v := os.Getenv("TOGETHER_API_KEY"); v != "" {
+			cfg.APIKey = v
+			logEnv(cfg, "TOGETHER_API_KEY")
 		}
-	case os.Getenv("ANTHROPIC_API_KEY") != "":
-		cfg.APIKey = os.Getenv("ANTHROPIC_API_KEY")
-		logEnv(cfg, "ANTHROPIC_API_KEY")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "anthropic"
+
+	case cfg.Provider == "cerebras":
+		if v := os.Getenv("CEREBRAS_API_KEY"); v != "" {
+			cfg.APIKey = v
+			logEnv(cfg, "CEREBRAS_API_KEY")
+		}
+
+	case cfg.Provider == "opencode-go":
+		if v := os.Getenv("OPENCODE_GO_API_KEY"); v != "" {
+			cfg.APIKey = v
+			logEnv(cfg, "OPENCODE_GO_API_KEY")
+		}
+		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
+			cfg.BaseURL = "https://opencode.ai/zen/go/v1"
+		}
+
+	case cfg.Provider == "anthropic" || cfg.Provider == "claude":
+		if v := os.Getenv("ANTHROPIC_API_KEY"); v != "" {
+			cfg.APIKey = v
+			logEnv(cfg, "ANTHROPIC_API_KEY")
+		}
+
+	case cfg.Provider == "ollama" || cfg.Provider == "ollamacloud":
+		// Ollama braucht meist keinen Key — ignoriere alle Fallbacks.
+
+	case cfg.Provider == "":
+		// Fallback: kein expliziter Provider gesetzt.
+		// Nimm OPENCODE_API_KEY, aber nur wenn gesetzt — sonst kein Key.
+		if v := os.Getenv("OPENCODE_API_KEY"); v != "" {
+			cfg.APIKey = v
+			logEnv(cfg, "OPENCODE_API_KEY")
+		}
+
+	default:
+		// Bei unbekanntem Provider: probiere OPENCODE_API_KEY als letzten Fallback
+		if v := os.Getenv("OPENCODE_API_KEY"); v != "" {
+			cfg.APIKey = v
+			logEnv(cfg, "OPENCODE_API_KEY")
 		}
 	}
 
@@ -499,19 +518,22 @@ func applyProviderDefaults(cfg *Config) {
 		}
 	}
 
-	// Final force: only apply key-based detection when no explicit provider is set.
+	// Final force: nur bei leerem Provider per Key erkennen.
 	currentProvider := strings.ToLower(cfg.Provider)
-	isDefaultProvider := currentProvider == "" || currentProvider == "bigpickle"
 
-	if isDefaultProvider && os.Getenv("NVIDIA_API_KEY") != "" {
-		cfg.BaseURL = "https://integrate.api.nvidia.com/v1"
-		cfg.Provider = "nvidia"
-	}
-	if currentProvider == "openrouter" || (isDefaultProvider && os.Getenv("OPENROUTER_API_KEY") != "") {
-		cfg.BaseURL = "https://openrouter.ai/api/v1"
-		if isDefaultProvider {
+	if currentProvider == "" {
+		if os.Getenv("NVIDIA_API_KEY") != "" {
+			cfg.BaseURL = "https://integrate.api.nvidia.com/v1"
+			cfg.Provider = "nvidia"
+		} else if os.Getenv("OPENROUTER_API_KEY") != "" {
+			cfg.BaseURL = "https://openrouter.ai/api/v1"
 			cfg.Provider = "openrouter"
 		}
+	}
+
+	// Wenn immer noch kein Provider, fall back to bigpickle.
+	if cfg.Provider == "" {
+		cfg.Provider = "bigpickle"
 	}
 }
 

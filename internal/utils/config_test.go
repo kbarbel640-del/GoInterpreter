@@ -226,21 +226,32 @@ func TestLoadEnvVars_ModelOverride(t *testing.T) {
 }
 
 func TestLoadEnvVars_AnthropicKeyDetectsProvider(t *testing.T) {
-	// Clear other API keys that come earlier in the switch-case order,
-	// so ANTHROPIC_API_KEY is the only match.
-	for _, k := range []string{
-		"OPENCODE_API_KEY", "BIGPICKLE_API_KEY", "MISTRAL_API_KEY",
-		"NVIDIA_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY",
-		"GROQ_API_KEY", "OPENCODE_GO_API_KEY",
-	} {
+	// Set ANTHROPIC_API_KEY but provider is bigpickle — der Key darf NICHT
+	// uebernommen werden, weil er nicht zum Provider passt.
+	for _, k := range []string{"OPENCODE_API_KEY"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-test123")
 
-	cfg := DefaultConfig()
+	cfg := DefaultConfig() // provider = "bigpickle"
 	loadEnvVars(cfg)
-	if cfg.Provider != "anthropic" {
-		t.Errorf("ANTHROPIC_API_KEY should set provider=anthropic, got %q", cfg.Provider)
+	if cfg.APIKey != "" {
+		t.Errorf("bigpickle sollte keinen fremden ANTHROPIC_API_KEY uebernehmen, got %q", cfg.APIKey)
+	}
+	if cfg.Provider != "bigpickle" {
+		t.Errorf("Provider sollte bigpickle bleiben, got %q", cfg.Provider)
+	}
+}
+
+func TestLoadEnvVars_AnthropicKeySetsProviderWhenMatching(t *testing.T) {
+	// Mit provider=anthropic muss ANTHROPIC_API_KEY uebernommen werden.
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-test123")
+
+	cfg := DefaultConfig()
+	cfg.Provider = "anthropic"
+	loadEnvVars(cfg)
+	if cfg.APIKey != "sk-ant-test123" {
+		t.Errorf("anthropic+ANTHROPIC_API_KEY sollte Key setzen, got %q", cfg.APIKey)
 	}
 }
 
