@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -135,10 +136,9 @@ func (c *OllamaClient) chatNative(ctx context.Context, messages []Message, tools
 
 	// Convert to standard Response format
 	return &Response{
-		Content: ollamaResp.Message.Content,
-		Model:   ollamaResp.Model,
-		Done:    ollamaResp.Done,
-		Usage:   Usage{}, // Ollama doesn't provide usage stats in the same way
+		Content:      ollamaResp.Message.Content,
+		FinishReason: "stop",
+		Usage:        Usage{}, // Ollama doesn't provide usage stats in the same way
 	}, nil
 }
 
@@ -224,7 +224,6 @@ func (c *OllamaClient) chatStreamNative(ctx context.Context, messages []Message,
 				ch <- StreamChunk{
 					Content: chunk.Message.Content,
 					Done:    true,
-					Model:   chunk.Model,
 				}
 				break
 			}
@@ -232,7 +231,6 @@ func (c *OllamaClient) chatStreamNative(ctx context.Context, messages []Message,
 			ch <- StreamChunk{
 				Content: chunk.Message.Content,
 				Done:    false,
-				Model:   chunk.Model,
 			}
 		}
 	}()
@@ -287,7 +285,16 @@ func (c *OllamaClient) chatOpenAICompatible(ctx context.Context, messages []Mess
 		return nil, fmt.Errorf("decoding Ollama OpenAI response: %w", err)
 	}
 
-	return &openAIResp.Response, nil
+	// Convert ChatResponse to Response
+	var response Response
+	if len(openAIResp.Choices) > 0 {
+		response.Content = openAIResp.Choices[0].Message.Content
+		response.FinishReason = openAIResp.Choices[0].FinishReason
+		response.ToolCalls = openAIResp.Choices[0].Message.ToolCalls
+	}
+	response.Usage = openAIResp.Usage
+	
+	return &response, nil
 }
 
 // chatStreamOpenAICompatible streams using Ollama's OpenAI-compatible API.
@@ -331,5 +338,42 @@ func (c *OllamaClient) chatStreamOpenAICompatible(ctx context.Context, messages 
 		return nil, fmt.Errorf("Ollama OpenAI API error (%d): %s", resp.StatusCode, string(body))
 	}
 
-	return parseOpenAIStream(resp.Body, c.config), nil
+	// Parse the OpenAI-compatible stream manually
+	ch := make(chan StreamChunk)
+	go func() {
+		defer close(ch)
+		
+		decoder := json.NewDecoder(resp.Body)
+		for {
+			var chunk ChatResponse
+			if err := decoder.Decode(&chunk); err != nil {
+				if err == io.EOF {
+					break
+				}
+				ch <- StreamChunk{Error: err}
+				return
+			}
+			
+			if len(chunk.Choices) > 0 {
+				content := chunk.Choices[0].Message.Content
+				if content != "" {
+					ch <- StreamChunk{
+						Content: content,
+						Done:    false,
+					}
+				}
+				if chunk.Choices[0].FinishReason != "" {
+					ch <- StreamChunk{
+						Content:   chunk.Choices[0].Message.Content,
+						Done:      true,
+						ToolCalls: chunk.Choices[0].Message.ToolCalls,
+						Usage:     chunk.Usage,
+					}
+					break
+				}
+			}
+		}
+	}()
+	
+	return ch, nil
 }
