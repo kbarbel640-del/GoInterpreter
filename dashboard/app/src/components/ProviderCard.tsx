@@ -76,7 +76,7 @@ export default function ProviderCard({ provider }: ProviderCardProps) {
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="bg-gBg-elevated border-gBorder">
-              {provider.availableModels.map((m) => (
+              {provider.availableModels.filter((m) => m.trim() !== '').map((m) => (
                 <SelectItem key={m} value={m} className="text-xs text-gText-primary focus:bg-gBg-surface focus:text-gText-primary">
                   {m}
                 </SelectItem>

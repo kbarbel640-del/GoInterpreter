@@ -45,7 +45,9 @@ export default function SettingsPage() {
     return () => { cancelled = true }
   }, [])
 
-  const allModels = providers.flatMap((p) => p.availableModels.map((m) => ({ model: m, provider: p.name })))
+  const allModels = providers
+    .flatMap((p) => p.availableModels.map((m) => ({ model: m, provider: p.name })))
+    .filter(({ model }) => model.trim() !== '')
 
   const toAPISettings = (local: typeof settings): RawSettings => ({
     ...local,

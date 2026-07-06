@@ -122,6 +122,11 @@ func (s *Server) handleProviders() http.HandlerFunc {
 				key = utils.MaskAPIKey(v)
 			}
 
+			available := []string{}
+			if p.DefaultModel != "" {
+				available = append(available, p.DefaultModel)
+			}
+
 			resp = append(resp, providerResponse{
 				ID:              p.Name,
 				Name:            titleCase(p.Name),
@@ -129,7 +134,7 @@ func (s *Server) handleProviders() http.HandlerFunc {
 				Status:          status,
 				APIKey:          key,
 				Model:           p.DefaultModel,
-				AvailableModels: []string{p.DefaultModel},
+				AvailableModels: available,
 				BaseURL:         p.BaseURL,
 				NeedsAPIKey:     p.NeedsAPIKey,
 				IsActive:        strings.ToLower(p.Name) == active,
