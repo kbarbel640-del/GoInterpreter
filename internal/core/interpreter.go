@@ -288,17 +288,26 @@ func (i *Interpreter) executeToolCall(call llm.ToolCall) (string, error) {
 		return "", parseErr
 	}
 
-	warnings := executor.ScanCode(language, code)
+	// SafeMode controls the security scanner:
+	//   "off"  → no scanning (no warnings computed)
+	//   "ask"  → scan; warnings are shown in the permission prompt (default)
+	//   "auto" → scan; execution is auto-approved (prompt skipped)
+	var warnings []string
+	if i.Config.SafeMode != "off" {
+		warnings = executor.ScanCode(language, code)
+	}
 
-	// Always print warnings to stderr when bypassing the prompt.
-	if len(warnings) > 0 && (i.Config.AutoRun || i.Config.SafeMode == "off") {
+	// The interactive prompt is skipped when AutoRun is set OR SafeMode is "auto".
+	// These are two independent overrides of the confirmation step.
+	skipPrompt := i.Config.AutoRun || i.Config.SafeMode == "auto"
+
+	// When the prompt is bypassed, surface any security warnings to stderr so
+	// the user still sees them.
+	if len(warnings) > 0 && skipPrompt {
 		fmt.Fprintf(os.Stderr, "  ⚠ Security warnings: %v\n", warnings)
 	}
 
-	// AutoRun suppresses the interactive prompt but still shows warnings (above).
-	// SafeMode="off" suppresses warnings but does NOT skip the prompt.
-	// Both flags are independent — the prompt is skipped only when AutoRun=true.
-	if !i.Config.AutoRun {
+	if !skipPrompt {
 		if i.AskPermission == nil {
 			return "Execution denied (no permission handler configured).", nil
 		}

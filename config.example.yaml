@@ -183,8 +183,13 @@ temperature: 0.7
 # Skip permission prompts and auto-execute code (use with caution!)
 auto_run: false
 
-# Enable safety checks before code execution
-safe_mode: true
+# Security scanning of code before execution:
+#   off  → no scanning, no warnings
+#   ask  → scan and ask for confirmation before running (default)
+#   auto → scan, then run automatically without a prompt
+# (Legacy booleans still work: true → ask, false → off.)
+# Note: auto_run above is an independent override that always skips the prompt.
+safe_mode: ask
 
 # Custom system prompt (leave empty for default)
 system_prompt: ""

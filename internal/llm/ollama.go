@@ -59,6 +59,81 @@ func normalizeOllamaBaseURL(raw string) string {
 	return baseURL
 }
 
+// ollamaToolCall mirrors the tool_call structure in Ollama's native responses.
+// Unlike OpenAI, Ollama encodes "arguments" as a JSON object (not a string) and
+// usually omits an "id".
+type ollamaToolCall struct {
+	ID       string `json:"id,omitempty"`
+	Function struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	} `json:"function"`
+}
+
+// buildOllamaMessages converts internal messages to Ollama's native chat format,
+// preserving assistant tool_calls and tool results so multi-step tool calling
+// works across loop iterations.
+func buildOllamaMessages(messages []Message) []map[string]interface{} {
+	out := make([]map[string]interface{}, 0, len(messages))
+	for _, m := range messages {
+		om := map[string]interface{}{
+			"role":    m.Role,
+			"content": m.Content,
+		}
+		if len(m.ToolCalls) > 0 {
+			calls := make([]map[string]interface{}, 0, len(m.ToolCalls))
+			for _, tc := range m.ToolCalls {
+				var args interface{}
+				if tc.Function.Arguments != "" {
+					_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
+				}
+				if args == nil {
+					args = map[string]interface{}{}
+				}
+				calls = append(calls, map[string]interface{}{
+					"function": map[string]interface{}{
+						"name":      tc.Function.Name,
+						"arguments": args,
+					},
+				})
+			}
+			om["tool_calls"] = calls
+		}
+		out = append(out, om)
+	}
+	return out
+}
+
+// ollamaToolCallsToStd converts Ollama's native tool_calls (arguments as a JSON
+// object) into the standard ToolCall shape (arguments as a JSON string). Ollama
+// does not assign tool-call IDs, so a synthetic one is generated per index to
+// keep the interpreter's tool-result bookkeeping consistent.
+func ollamaToolCallsToStd(raw []ollamaToolCall) []ToolCall {
+	if len(raw) == 0 {
+		return nil
+	}
+	calls := make([]ToolCall, 0, len(raw))
+	for i, tc := range raw {
+		id := tc.ID
+		if id == "" {
+			id = fmt.Sprintf("ollama_call_%d", i)
+		}
+		args := string(tc.Function.Arguments)
+		if args == "" {
+			args = "{}"
+		}
+		calls = append(calls, ToolCall{
+			ID:   id,
+			Type: "function",
+			Function: ToolCallFn{
+				Name:      tc.Function.Name,
+				Arguments: args,
+			},
+		})
+	}
+	return calls
+}
+
 // Chat sends messages to Ollama and returns a response.
 func (c *OllamaClient) Chat(ctx context.Context, messages []Message, tools []ToolDef) (*Response, error) {
 	if c.useNative {
@@ -77,23 +152,15 @@ func (c *OllamaClient) ChatStream(ctx context.Context, messages []Message, tools
 
 // chatNative uses Ollama's native API format.
 func (c *OllamaClient) chatNative(ctx context.Context, messages []Message, tools []ToolDef) (*Response, error) {
-	// Convert messages to Ollama format
-	ollamaMessages := make([]map[string]interface{}, len(messages))
-	for i, msg := range messages {
-		ollamaMsg := map[string]interface{}{
-			"role":    msg.Role,
-			"content": msg.Content,
-		}
-		// Ollama doesn't support tool calls in the same way, so we ignore tools for now
-		ollamaMessages[i] = ollamaMsg
-	}
-
 	req := map[string]interface{}{
 		"model":    c.config.Model,
-		"messages": ollamaMessages,
+		"messages": buildOllamaMessages(messages),
 		"stream":   false,
 	}
-	
+	if len(tools) > 0 {
+		req["tools"] = tools
+	}
+
 	// Add Ollama-specific parameters
 	if c.config.Temperature > 0 {
 		req["temperature"] = c.config.Temperature
@@ -106,7 +173,7 @@ func (c *OllamaClient) chatNative(ctx context.Context, messages []Message, tools
 	}
 
 	if c.config.Verbose {
-		fmt.Printf("  → [Ollama] %s | msgs: %d\n", c.config.Model, len(messages))
+		fmt.Printf("  → [Ollama] %s | msgs: %d | tools: %d\n", c.config.Model, len(messages), len(tools))
 	}
 
 	body, err := json.Marshal(req)
@@ -132,46 +199,46 @@ func (c *OllamaClient) chatNative(ctx context.Context, messages []Message, tools
 	}
 
 	var ollamaResp struct {
-		Model      string `json:"model"`
-		CreatedAt  string `json:"created_at"`
-		Message    struct {
-			Role    string `json:"role"`
-			Content string `json:"content"`
+		Model     string `json:"model"`
+		CreatedAt string `json:"created_at"`
+		Message   struct {
+			Role      string           `json:"role"`
+			Content   string           `json:"content"`
+			ToolCalls []ollamaToolCall `json:"tool_calls"`
 		} `json:"message"`
-		Done       bool   `json:"done"`
-		TotalDone bool   `json:"total_done"`
+		Done            bool `json:"done"`
+		PromptEvalCount int  `json:"prompt_eval_count"`
+		EvalCount       int  `json:"eval_count"`
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(&ollamaResp); err != nil {
 		return nil, fmt.Errorf("decoding Ollama response: %w", err)
 	}
 
-	// Convert to standard Response format
+	// Convert to standard Response format.
 	return &Response{
 		Content:      ollamaResp.Message.Content,
 		FinishReason: "stop",
-		Usage:        Usage{}, // Ollama doesn't provide usage stats in the same way
+		ToolCalls:    ollamaToolCallsToStd(ollamaResp.Message.ToolCalls),
+		Usage: Usage{
+			PromptTokens:     ollamaResp.PromptEvalCount,
+			CompletionTokens: ollamaResp.EvalCount,
+			TotalTokens:      ollamaResp.PromptEvalCount + ollamaResp.EvalCount,
+		},
 	}, nil
 }
 
 // chatStreamNative streams a response using Ollama's native API.
 func (c *OllamaClient) chatStreamNative(ctx context.Context, messages []Message, tools []ToolDef) (<-chan StreamChunk, error) {
-	// Convert messages to Ollama format
-	ollamaMessages := make([]map[string]interface{}, len(messages))
-	for i, msg := range messages {
-		ollamaMsg := map[string]interface{}{
-			"role":    msg.Role,
-			"content": msg.Content,
-		}
-		ollamaMessages[i] = ollamaMsg
-	}
-
 	req := map[string]interface{}{
 		"model":    c.config.Model,
-		"messages": ollamaMessages,
+		"messages": buildOllamaMessages(messages),
 		"stream":   true,
 	}
-	
+	if len(tools) > 0 {
+		req["tools"] = tools
+	}
+
 	if c.config.Temperature > 0 {
 		req["temperature"] = c.config.Temperature
 	}
@@ -183,7 +250,7 @@ func (c *OllamaClient) chatStreamNative(ctx context.Context, messages []Message,
 	}
 
 	if c.config.Verbose {
-		fmt.Printf("  → [Ollama Stream] %s | msgs: %d\n", c.config.Model, len(messages))
+		fmt.Printf("  → [Ollama Stream] %s | msgs: %d | tools: %d\n", c.config.Model, len(messages), len(tools))
 	}
 
 	body, err := json.Marshal(req)
@@ -201,29 +268,33 @@ func (c *OllamaClient) chatStreamNative(ctx context.Context, messages []Message,
 	if err != nil {
 		return nil, fmt.Errorf("Ollama request failed: %w", err)
 	}
-	defer resp.Body.Close()
-
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
 		return nil, fmt.Errorf("Ollama API error (%d): %s", resp.StatusCode, string(body))
 	}
 
 	ch := make(chan StreamChunk)
 	go func() {
 		defer close(ch)
-		
+		defer resp.Body.Close() // close inside the goroutine — the stream outlives this call
+
 		decoder := json.NewDecoder(resp.Body)
+		// Ollama streams tool_calls as complete objects (not token-by-token),
+		// usually attached to the final chunk. Accumulate them across chunks.
+		var toolCalls []ollamaToolCall
 		for {
 			var chunk struct {
-				Model      string `json:"model"`
-				CreatedAt  string `json:"created_at"`
-				Message    struct {
-					Role    string `json:"role"`
-					Content string `json:"content"`
+				Message struct {
+					Role      string           `json:"role"`
+					Content   string           `json:"content"`
+					ToolCalls []ollamaToolCall `json:"tool_calls"`
 				} `json:"message"`
-				Done bool `json:"done"`
+				Done            bool `json:"done"`
+				PromptEvalCount int  `json:"prompt_eval_count"`
+				EvalCount       int  `json:"eval_count"`
 			}
-			
+
 			if err := decoder.Decode(&chunk); err != nil {
 				if err == io.EOF {
 					break
@@ -231,15 +302,25 @@ func (c *OllamaClient) chatStreamNative(ctx context.Context, messages []Message,
 				ch <- StreamChunk{Error: err}
 				return
 			}
-			
+
+			if len(chunk.Message.ToolCalls) > 0 {
+				toolCalls = append(toolCalls, chunk.Message.ToolCalls...)
+			}
+
 			if chunk.Done {
 				ch <- StreamChunk{
-					Content: chunk.Message.Content,
-					Done:    true,
+					Content:   chunk.Message.Content,
+					Done:      true,
+					ToolCalls: ollamaToolCallsToStd(toolCalls),
+					Usage: Usage{
+						PromptTokens:     chunk.PromptEvalCount,
+						CompletionTokens: chunk.EvalCount,
+						TotalTokens:      chunk.PromptEvalCount + chunk.EvalCount,
+					},
 				}
 				break
 			}
-			
+
 			ch <- StreamChunk{
 				Content: chunk.Message.Content,
 				Done:    false,
@@ -343,10 +424,9 @@ func (c *OllamaClient) chatStreamOpenAICompatible(ctx context.Context, messages 
 	if err != nil {
 		return nil, fmt.Errorf("Ollama OpenAI request failed: %w", err)
 	}
-	defer resp.Body.Close()
-
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
 		return nil, fmt.Errorf("Ollama OpenAI API error (%d): %s", resp.StatusCode, string(body))
 	}
 
@@ -354,7 +434,8 @@ func (c *OllamaClient) chatStreamOpenAICompatible(ctx context.Context, messages 
 	ch := make(chan StreamChunk)
 	go func() {
 		defer close(ch)
-		
+		defer resp.Body.Close() // close inside the goroutine — the stream outlives this call
+
 		decoder := json.NewDecoder(resp.Body)
 		for {
 			var chunk ChatResponse

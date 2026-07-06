@@ -37,16 +37,22 @@ ANTHROPIC_API_KEY=sk-ant-... ./bin/gointerpreter
 | Shell code execution (`run_shell`) | ✅ |
 | Python code execution (`run_python`) | ✅ |
 | Tool-calling loop (LLM → execute → loop) | ✅ |
-| SSE streaming (OpenAI-compatible + Anthropic native) | ✅ |
+| SSE streaming + tool calling (OpenAI-compatible, Anthropic native, Ollama native) | ✅ |
+| Native screenshot + OCR tools (`take_screenshot`, `ocr_image`) | ✅ |
 | Glamour markdown rendering | ✅ |
 | Security scanning (rm -rf, curl\|bash, etc.) | ✅ |
 | Permission prompts with warning display | ✅ |
+| Safe mode (off / ask / auto) + `--auto-run` override | ✅ |
 | Multi-provider support (12+ providers) | ✅ |
 | CLI flags (--model, --api-key, --provider, ...) | ✅ |
 | YAML config + env var override | ✅ |
 | Conversation history (save/load JSON) | ✅ |
 | Token usage tracking | ✅ |
 | Context trimming (avoid token limit errors) | ✅ |
+| Voice input / output (STT + TTS, Mistral & local) | ✅ |
+| Config dashboard (Bubble Tea TUI) | ✅ |
+| Macro recording & playback + persistent key/value state | ✅ |
+| SQLite memory store (sessions / decisions / learnings) | ⚠ built, not yet wired |
 
 ---
 
@@ -136,8 +142,8 @@ Config file alternative (`config.yaml`, see `config.example.yaml`):
 provider: mistral
 model: codestral-latest
 api_key: your-key
-safe_mode: ask      # off | ask | auto
-auto_run: false
+safe_mode: ask      # off = no scan · ask = scan + confirm · auto = scan + run without prompt
+auto_run: false     # independent override that always skips the confirmation prompt
 max_tokens: 4096
 max_context_tokens: 8000  # auto-trim if over
 ```
@@ -183,14 +189,22 @@ favorite_models:
 ## Architecture
 
 ```
-cmd/gointerpreter/      Entry point, CLI flags, version
+cmd/gointerpreter/          Entry point, CLI flags, --dashboard, version
 internal/
-├── core/               Interpreter loop (LLM ↔ executor), context management
-├── llm/                OpenAI-compatible + Anthropic native clients, SSE streaming
-├── executor/           Shell + Python execution, security scanning
-├── terminal/           REPL, glamour rendering, permission prompts, magic commands
-├── messages/           Message types, OpenAI format conversion
-└── utils/              YAML config (CLI > env > file > defaults), API key masking
+├── core/                   Interpreter loop (LLM ↔ executor), context trimming, history
+├── llm/                    Clients: OpenAI-compatible, Anthropic native, Ollama native
+│                           (all with SSE streaming + tool calling); system prompt, tool defs
+├── executor/               Shell + Python execution, security scanning, screenshot/OCR,
+│                           dependency auto-install
+├── terminal/               REPL, glamour rendering, permission prompts, magic commands,
+│                           file tools, key/value state, macro recorder, interactive menu
+│   └── dashboard/          Bubble Tea TUI config (Provider / API Keys / Models / Preview)
+├── voice/                  Speech-to-text + text-to-speech (Mistral + local), race STT,
+│                           wake-word detection
+├── messages/               Message types, OpenAI format conversion
+├── memory/                 Embedded SQLite store (sessions, decisions, learnings, macros,
+│                           FTS5 search) — implemented + tested, not yet wired into the loop
+└── utils/                  Provider registry + YAML config (CLI > env > file > defaults)
 ```
 
 ---

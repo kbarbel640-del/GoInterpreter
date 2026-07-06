@@ -568,10 +568,15 @@ func buildAnthropicRequest(cfg *utils.Config, messages []Message, tools []ToolDe
 	return req, system
 }
 
+// anthropicAPIVersion is the stable Anthropic API version header value.
+// See https://docs.anthropic.com/en/api/versioning — "2023-06-01" is the
+// long-lived stable version supported by all current Claude models.
+const anthropicAPIVersion = "2023-06-01"
+
 func setAnthropicHeaders(req *http.Request, apiKey string) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-api-key", apiKey)
-	req.Header.Set("anthropic-version", "2024-11-13")
+	req.Header.Set("anthropic-version", anthropicAPIVersion)
 }
 
 // ── Error classification ──────────────────────────────────────────────────────

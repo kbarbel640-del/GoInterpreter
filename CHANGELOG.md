@@ -1,5 +1,39 @@
 # Changelog
 
+## v0.4.1 — 2026-07-06
+
+### Ollama tool calling
+
+- The Ollama native client (`/api/chat`) now sends tool definitions and parses
+  `tool_calls` from both non-streaming and streaming responses. Previously tools
+  were silently dropped, so the interpreter could not execute code via Ollama.
+- Message conversion now preserves assistant `tool_calls` and `tool` results
+  across loop iterations (`buildOllamaMessages`); Ollama's object-form arguments
+  are converted to the standard string form, with synthetic tool-call IDs when
+  Ollama omits them. Token usage is mapped from `prompt_eval_count`/`eval_count`.
+- Fixed a body-lifetime bug in both Ollama streaming paths: `resp.Body` was
+  closed by the outer function's `defer` before the reader goroutine ran
+  (`http: read on closed response body`). The close now happens inside the
+  goroutine. Verified end-to-end against a local Ollama server.
+
+### Safe mode semantics
+
+- `safe_mode` is now fully wired as three states: `off` (no scanning), `ask`
+  (scan + confirm, default), and `auto` (scan + auto-approve). `auto_run`
+  remains an independent override that always skips the prompt. Documented in
+  `README.md` and `config.example.yaml`.
+
+### Fixes
+
+- Corrected the Anthropic API version header to the stable `2023-06-01`
+  (was an invalid `2024-11-13`).
+
+### Docs / cleanup
+
+- README architecture and feature table updated to reflect the voice, dashboard,
+  memory, macro, file-tool and state subsystems.
+- Removed stray throwaway files (`test_voice.go`, `macro.py`, `__pycache__/`).
+
 ## v0.4.0 — 2026-07-06
 
 ### Config Dashboard
