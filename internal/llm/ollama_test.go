@@ -4,7 +4,53 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
 )
+
+// TestNormalizeOllamaBaseURL_ReducesToHostRoot guards against the doubled-path
+// 404 (e.g. "/api/chat/api/chat"): every accepted base form must reduce to the
+// host root so the client appends exactly one endpoint path.
+func TestNormalizeOllamaBaseURL_ReducesToHostRoot(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"", "http://localhost:11434"},
+		{"http://localhost:11434", "http://localhost:11434"},
+		{"http://localhost:11434/", "http://localhost:11434"},
+		{"http://localhost:11434/v1", "http://localhost:11434"},
+		{"http://localhost:11434/api", "http://localhost:11434"},
+		{"http://localhost:11434/api/chat", "http://localhost:11434"},
+		{"http://localhost:11434/api/chat/", "http://localhost:11434"},
+		{"http://localhost:11434/api/generate", "http://localhost:11434"},
+		{"http://localhost:11434/v1/chat/completions", "http://localhost:11434"},
+		{"http://localhost:11434/api/chat/completions", "http://localhost:11434"},
+		{"https://ollama.com/api", "https://ollama.com"},        // Cloud, as documented
+		{"https://proxy.example/ollama", "https://proxy.example/ollama"}, // reverse-proxy sub-path kept
+	}
+	for _, c := range cases {
+		if got := normalizeOllamaBaseURL(c.in); got != c.want {
+			t.Errorf("normalizeOllamaBaseURL(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// TestOllamaEndpoint_NeverDoublesPath asserts the constructed endpoint is always
+// exactly one "/api/chat", regardless of how the base URL was provided.
+func TestOllamaEndpoint_NeverDoublesPath(t *testing.T) {
+	for _, base := range []string{
+		"http://localhost:11434",
+		"http://localhost:11434/v1",
+		"http://localhost:11434/api",
+		"http://localhost:11434/api/chat",
+		"https://ollama.com/api",
+	} {
+		c := NewOllamaClient(&utils.Config{Provider: "ollama", BaseURL: base, Model: "m:tag"})
+		if strings.Count(c.endpoint, "/api/chat") != 1 {
+			t.Errorf("base %q → endpoint %q must contain exactly one /api/chat", base, c.endpoint)
+		}
+	}
+}
 
 // TestBuildOllamaMessages_PreservesToolCallsAndResults verifies that assistant
 // tool calls survive conversion (arguments as a JSON object) and tool results

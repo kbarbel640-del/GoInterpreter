@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.4.2 — 2026-07-06
+
+### Endpoint fixes (Ollama 404 + Mistral TTS 404)
+
+- **Ollama base URL:** `normalizeOllamaBaseURL` only stripped `/v1`, so any base
+  URL containing `/api`, `/api/chat`, etc. produced a doubled path
+  (`/api/chat/api/chat` → 404). It now reduces any configured URL to the host
+  root (stripping `/v1`, `/api`, `/api/chat`, `/api/chat/completions`,
+  `/v1/chat/completions`, `/api/generate`) while preserving reverse-proxy
+  sub-paths, so the endpoint is appended exactly once. This also fixes the
+  documented Ollama Cloud base (`https://ollama.com/api`).
+- **Mistral TTS:** the narrator hit a non-existent endpoint/model/voice and
+  mis-parsed the response. Fixed against the live API:
+  - endpoint `/v1/audio/tts` → `/v1/audio/speech`
+  - model `voxtral-tts` (never existed) → `voxtral-mini-tts-latest`
+  - voice `de_helena_neutral` (invalid) → `en_paul_neutral` (a real slug from
+    `GET /v1/audio/voices`)
+  - response is JSON `{"audio_data": <base64 MP3>}`, not raw WAV — now decoded
+    correctly, with legacy config values mapped to the valid defaults.
+  - new `PlayAudioBytes` plays MP3 via ffplay/mpv/mpg123 (aplay is WAV-only).
+
+### Tests
+
+- Added table-driven tests for Ollama URL normalization and endpoint building,
+  Mistral TTS response decoding + legacy-default mapping, and a network-gated
+  live TTS synthesis test (skipped without `MISTRAL_API_KEY`).
+
 ## v0.4.1 — 2026-07-06
 
 ### Ollama tool calling
