@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/fatih/color"
+	"github.com/kbarbel640-del/GoInterpreter/internal/core"
 	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
+	"github.com/kbarbel640-del/GoInterpreter/internal/voice"
 )
 
 var (
