@@ -193,12 +193,11 @@ func CreateMainMenu(cfg *utils.Config, interp *core.Interpreter, voiceMgr *voice
 	if err == nil && len(ollamaModels) > 0 {
 		// Add Ollama models to the list
 		for i, model := range ollamaModels {
+			model := model // capture loop variable
 			modelMenu.AddItem(fmt.Sprintf("%d", i+1), model.Name, func(m *Menu) error {
-				cfg.Provider = "ollama"
-				cfg.BaseURL = "http://localhost:11434"
-				cfg.Model = model.Name
 				cfg.APIKey = "" // No API key needed for Ollama
-				menuInfo.Printf("Modell gesetzt auf: %s (Ollama)\n", model.Name)
+				utils.SwitchModel(cfg, model.Name)
+				menuInfo.Printf("Modell gesetzt auf: %s (%s)\n", cfg.Model, cfg.Provider)
 				return nil
 			})
 		}
@@ -235,9 +234,10 @@ func CreateMainMenu(cfg *utils.Config, interp *core.Interpreter, voiceMgr *voice
 	}
 	
 	for i, model := range availableModels {
+		model := model // capture loop variable
 		modelMenu.AddItem(fmt.Sprintf("%d", startIndex+i), model, func(m *Menu) error {
-			cfg.Model = model
-			menuInfo.Printf("Modell gesetzt auf: %s\n", model)
+			utils.SwitchModel(cfg, model)
+			menuInfo.Printf("Modell gesetzt auf: %s (%s)\n", cfg.Model, cfg.Provider)
 			return nil
 		})
 	}
@@ -249,8 +249,8 @@ func CreateMainMenu(cfg *utils.Config, interp *core.Interpreter, voiceMgr *voice
 		model, _ := reader.ReadString('\n')
 		model = strings.TrimSpace(model)
 		if model != "" {
-			cfg.Model = model
-			menuInfo.Printf("Modell gesetzt auf: %s\n", model)
+			utils.SwitchModel(cfg, model)
+			menuInfo.Printf("Modell gesetzt auf: %s (%s)\n", cfg.Model, cfg.Provider)
 		}
 		return nil
 	})

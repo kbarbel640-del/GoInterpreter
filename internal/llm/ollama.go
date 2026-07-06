@@ -30,8 +30,8 @@ func NewOllamaClient(cfg *utils.Config) *OllamaClient {
 	// Check if we should use native Ollama API or OpenAI-compatible endpoint
 	// Native API is at /api/chat, OpenAI-compatible is at /v1/chat/completions
 	useNative := true // Default to native API for better Ollama support
-	
-	baseURL := strings.TrimRight(cfg.BaseURL, "/")
+
+	baseURL := normalizeOllamaBaseURL(cfg.BaseURL)
 	var endpoint string
 	if useNative {
 		endpoint = baseURL + "/api/chat"
@@ -45,6 +45,18 @@ func NewOllamaClient(cfg *utils.Config) *OllamaClient {
 		endpoint:   endpoint,
 		useNative:  useNative,
 	}
+}
+
+// normalizeOllamaBaseURL strips a trailing /v1 path so that the Ollama client
+// can append the correct endpoint path (/api/chat or /v1/chat/completions).
+func normalizeOllamaBaseURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "http://localhost:11434"
+	}
+	baseURL := strings.TrimRight(raw, "/")
+	baseURL = strings.TrimSuffix(baseURL, "/v1")
+	return baseURL
 }
 
 // Chat sends messages to Ollama and returns a response.

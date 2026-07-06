@@ -47,16 +47,10 @@ type AnthropicClient struct {
 // NewClient creates a new LLM client from the application config.
 func NewClient(cfg *utils.Config) Client {
 	provider := strings.ToLower(cfg.Provider)
-	baseURL := strings.TrimRight(cfg.BaseURL, "/")
-
-	// Set default base URL for Ollama if not configured
-	if provider == "ollama" && baseURL == "" {
-		cfg.BaseURL = "http://localhost:11434"
-		baseURL = cfg.BaseURL
-	}
 
 	switch provider {
 	case "anthropic", "claude":
+		baseURL := ensureAPIVersion(strings.TrimRight(cfg.BaseURL, "/"), "/v1")
 		return &AnthropicClient{
 			config:     cfg,
 			httpClient: &http.Client{Timeout: 120 * time.Second},
@@ -65,12 +59,26 @@ func NewClient(cfg *utils.Config) Client {
 	case "ollama":
 		return NewOllamaClient(cfg)
 	default:
+		baseURL := ensureAPIVersion(strings.TrimRight(cfg.BaseURL, "/"), "/v1")
 		return &OpenAIClient{
 			config:     cfg,
 			httpClient: &http.Client{Timeout: 120 * time.Second},
 			endpoint:   baseURL + "/chat/completions",
 		}
 	}
+}
+
+// ensureAPIVersion appends version to baseURL when it is missing.
+// It keeps the URL unchanged if it already ends with version or a more specific path.
+func ensureAPIVersion(baseURL, version string) string {
+	if baseURL == "" {
+		return version
+	}
+	baseURL = strings.TrimRight(baseURL, "/")
+	if strings.HasSuffix(baseURL, version) {
+		return baseURL
+	}
+	return baseURL + version
 }
 
 // ── OpenAI non-streaming ──────────────────────────────────────────────────────

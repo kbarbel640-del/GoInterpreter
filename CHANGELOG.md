@@ -1,5 +1,38 @@
 # Changelog
 
+## v0.3.2 — 2026-07-06
+
+### Provider / model / API-key selection overhaul
+
+- Centralized provider registry in `internal/utils/config.go` (`ProviderInfo`) with canonical names, aliases, default base URLs/models and env-var mappings.
+- Added providers from the AI Provider Registry: **OpenAI**, **DeepSeek**, **Kimi / Moonshot**.
+- Consistent env-var precedence:
+  - `PROVIDER` env var and YAML `provider` are treated as explicit and block auto-switching to another provider.
+  - When no provider is explicitly set, `*_API_KEY` or `*_MODEL` env vars automatically select the matching provider.
+- Model-name heuristic now derives the provider at runtime: `codestral`→Mistral, `:`→Ollama, `/`→OpenRouter, `meta/`→NVIDIA, `gpt-`→OpenAI, `claude-`→Anthropic, `deepseek-`→DeepSeek, `kimi-`→Kimi.
+- New `utils.SwitchModel()` helper used by `%model <name>` and the interactive menu so runtime model switches automatically update provider and base URL.
+
+### Base URL / endpoint fixes
+
+- OpenAI-compatible clients and Anthropic now append `/v1` automatically if the configured base URL is missing it.
+- Ollama client normalizes the base URL by stripping a trailing `/v1`, so `/api/chat` is reached correctly.
+
+### Build / REPL fixes
+
+- Fixed `go vet` errors in `internal/terminal/magic.go` caused by `Println` calls containing format-like sequences.
+- Interactive menu model selection now correctly updates provider and base URL via `SwitchModel()`.
+
+### Tests
+
+- Extended `internal/utils` and `internal/llm` tests for provider detection, model switching, env-var precedence, and base-URL normalization.
+- Added `clearProviderEnv()` test helper to isolate tests from the calling shell environment.
+
+### Docs
+
+- Updated `README.md` and `config.example.yaml` with the new providers and corrected environment-variable examples.
+
+---
+
 ## v0.1.0 — 2026-06-28
 
 Initial release of GoInterpreter — a stable Go reimplementation of Open Interpreter.

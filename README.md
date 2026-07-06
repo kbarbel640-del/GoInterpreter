@@ -41,7 +41,7 @@ ANTHROPIC_API_KEY=sk-ant-... ./bin/gointerpreter
 | Glamour markdown rendering | ✅ |
 | Security scanning (rm -rf, curl\|bash, etc.) | ✅ |
 | Permission prompts with warning display | ✅ |
-| Multi-provider support (9+ providers) | ✅ |
+| Multi-provider support (12+ providers) | ✅ |
 | CLI flags (--model, --api-key, --provider, ...) | ✅ |
 | YAML config + env var override | ✅ |
 | Conversation history (save/load JSON) | ✅ |
@@ -82,7 +82,7 @@ All switching is via environment variables — no config file needed.
 
 # Anthropic Claude
 export ANTHROPIC_API_KEY=sk-ant-...
-export ANTHROPIC_MODEL=claude-sonnet-4-6
+export ANTHROPIC_MODEL=claude-3.5-sonnet
 ./bin/gointerpreter
 
 # Mistral / Codestral (great for code)
@@ -103,6 +103,21 @@ export GROQ_MODEL=llama-3.3-70b-versatile
 # NVIDIA NIM (free tier)
 export NVIDIA_API_KEY=nvapi-...
 export NVIDIA_MODEL=meta/llama-3.3-70b-instruct
+./bin/gointerpreter
+
+# OpenAI
+export OPENAI_API_KEY=sk-...
+export OPENAI_MODEL=gpt-4o
+./bin/gointerpreter
+
+# DeepSeek
+export DEEPSEEK_API_KEY=...
+export DEEPSEEK_MODEL=deepseek-chat
+./bin/gointerpreter
+
+# Kimi (Moonshot AI)
+export MOONSHOT_API_KEY=...
+export MOONSHOT_MODEL=kimi-k2.5
 ./bin/gointerpreter
 
 # Local Ollama

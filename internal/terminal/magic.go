@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/kbarbel640-del/GoInterpreter/internal/llm"
+	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
 	"github.com/kbarbel640-del/GoInterpreter/internal/voice"
 )
 
@@ -153,9 +154,10 @@ func (r *REPL) handleMagic(input string) bool {
 			yellow.Printf("Model    : %s\n", cfg.Model)
 			yellow.Printf("Base URL : %s\n", cfg.BaseURL)
 		} else {
-			cfg.Model = args[0]
+			utils.SwitchModel(cfg, args[0])
 			r.interp.RebuildClient()
 			yellow.Printf("Model switched to: %s\n", cfg.Model)
+			yellow.Printf("Provider : %s | Base URL: %s\n", cfg.Provider, cfg.BaseURL)
 		}
 
 	case "system":
@@ -237,7 +239,7 @@ func (r *REPL) handleMagic(input string) bool {
 
 	case "listen":
 		if !r.voiceActive || r.voiceMgr.Transcriber == nil {
-			red.Println("Voice input is not active. Use %%voice to enable.")
+			red.Printf("Voice input is not active. Use %%voice to enable.\n")
 			break
 		}
 		seconds := 5
@@ -271,7 +273,7 @@ func (r *REPL) handleMagic(input string) bool {
 
 	case "speak":
 		if len(args) == 0 {
-			red.Println("Usage: %%speak <text>")
+			red.Printf("Usage: %%speak <text>\n")
 			break
 		}
 		if r.voiceMgr.TTS == nil {
@@ -327,8 +329,8 @@ func (r *REPL) handleMagic(input string) bool {
 
 	case "grep":
 		if len(args) < 2 {
-			red.Println("Usage: %%grep <pattern> <file> [-i]")
-			red.Println("  -i = case insensitive (default)")
+			red.Printf("Usage: %%grep <pattern> <file> [-i]\n")
+			red.Printf("  -i = case insensitive (default)\n")
 			break
 		}
 		pattern := args[0]
@@ -343,8 +345,8 @@ func (r *REPL) handleMagic(input string) bool {
 
 	case "tail":
 		if len(args) == 0 {
-			red.Println("Usage: %%tail <file> [n]")
-			red.Println("  n = number of lines (default: 10)")
+			red.Printf("Usage: %%tail <file> [n]\n")
+			red.Printf("  n = number of lines (default: 10)\n")
 			break
 		}
 		path := args[0]
@@ -388,7 +390,7 @@ func (r *REPL) handleMagic(input string) bool {
 	// State management
 	case "state_save":
 		if len(args) < 2 {
-			red.Println("Usage: %%state_save <key> <value>")
+			red.Printf("Usage: %%state_save <key> <value>\n")
 			break
 		}
 		key := args[0]
@@ -401,7 +403,7 @@ func (r *REPL) handleMagic(input string) bool {
 
 	case "state_load":
 		if len(args) == 0 {
-			red.Println("Usage: %%state_load <key>")
+			red.Printf("Usage: %%state_load <key>\n")
 			break
 		}
 		key := args[0]
@@ -418,7 +420,7 @@ func (r *REPL) handleMagic(input string) bool {
 
 	case "state_delete":
 		if len(args) == 0 {
-			red.Println("Usage: %%state_delete <key>")
+			red.Printf("Usage: %%state_delete <key>\n")
 			break
 		}
 		key := args[0]

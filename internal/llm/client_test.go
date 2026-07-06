@@ -76,6 +76,45 @@ func TestNewClient_ProviderSelection(t *testing.T) {
 	}
 }
 
+func TestNewClient_OllamaBaseURLNormalization(t *testing.T) {
+	cfg := &utils.Config{Provider: "ollama", BaseURL: "http://localhost:11434/v1", Model: "qwen2.5-coder:14b"}
+	c := NewClient(cfg)
+	oc, ok := c.(*OllamaClient)
+	if !ok {
+		t.Fatal("expected OllamaClient for ollama")
+	}
+	if !strings.HasSuffix(oc.endpoint, "/api/chat") {
+		t.Errorf("expected Ollama endpoint to end with /api/chat, got %q", oc.endpoint)
+	}
+	if strings.Contains(oc.endpoint, "/v1/api/chat") {
+		t.Errorf("Ollama endpoint should not contain /v1/api/chat, got %q", oc.endpoint)
+	}
+}
+
+func TestNewClient_AnthropicBaseURLNormalization(t *testing.T) {
+	cfg := &utils.Config{Provider: "anthropic", BaseURL: "https://api.anthropic.com", Model: "claude-3"}
+	c := NewClient(cfg)
+	ac, ok := c.(*AnthropicClient)
+	if !ok {
+		t.Fatal("expected AnthropicClient for anthropic")
+	}
+	if !strings.HasSuffix(ac.endpoint, "/v1/messages") {
+		t.Errorf("expected Anthropic endpoint to end with /v1/messages, got %q", ac.endpoint)
+	}
+}
+
+func TestNewClient_OpenAIBaseURLNormalization(t *testing.T) {
+	cfg := &utils.Config{Provider: "openai", BaseURL: "https://api.openai.com", Model: "gpt-4o"}
+	c := NewClient(cfg)
+	oc, ok := c.(*OpenAIClient)
+	if !ok {
+		t.Fatal("expected OpenAIClient for openai")
+	}
+	if !strings.HasSuffix(oc.endpoint, "/v1/chat/completions") {
+		t.Errorf("expected OpenAI endpoint to end with /v1/chat/completions, got %q", oc.endpoint)
+	}
+}
+
 // Simple mock server test for error path
 func TestOpenAIClient_ErrorHandling(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

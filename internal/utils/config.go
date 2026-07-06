@@ -52,15 +52,15 @@ type Config struct {
 // VoiceConfig holds speech synthesis and recognition settings.
 // Fields are inlined to match the flat YAML structure. See config.example.yaml.
 type VoiceConfig struct {
-	VoiceModeEnabled     bool                 `yaml:"voice_mode_enabled"`
-	NarratorEnabled      bool                 `yaml:"narrator_enabled"`
-	ActiveTranscribeModel string              `yaml:"active_transcribe_model"`
-	ActiveTTSModel       string              `yaml:"active_tts_model"`
-	TranscribeProviders  []TranscribeProvider `yaml:"transcribe_providers"`
-	TranscribeModels     []TranscribeModel    `yaml:"transcribe_models"`
-	TTSProviders         []TTSProvider        `yaml:"tts_providers"`
-	TTSModels            []TTSModel           `yaml:"tts_models"`
-	Audio                AudioConfig          `yaml:"audio"`
+	VoiceModeEnabled      bool                 `yaml:"voice_mode_enabled"`
+	NarratorEnabled       bool                 `yaml:"narrator_enabled"`
+	ActiveTranscribeModel string               `yaml:"active_transcribe_model"`
+	ActiveTTSModel        string               `yaml:"active_tts_model"`
+	TranscribeProviders   []TranscribeProvider `yaml:"transcribe_providers"`
+	TranscribeModels      []TranscribeModel    `yaml:"transcribe_models"`
+	TTSProviders          []TTSProvider        `yaml:"tts_providers"`
+	TTSModels             []TTSModel           `yaml:"tts_models"`
+	Audio                 AudioConfig          `yaml:"audio"`
 	// Wake word detection settings
 	WakeWord string `yaml:"wake_word"` // e.g., "Robert" - empty disables wake word detection
 	// Race STT settings - use multiple transcribers in parallel, first result wins
@@ -105,36 +105,205 @@ type TTSModel struct {
 
 // AudioConfig defines audio device settings.
 type AudioConfig struct {
-	InputDevice   string  `yaml:"input_device"`
-	OutputDevice  string  `yaml:"output_device"`
-	InputVolume   float64 `yaml:"input_volume"`
-	OutputVolume  float64 `yaml:"output_volume"`
+	InputDevice  string  `yaml:"input_device"`
+	OutputDevice string  `yaml:"output_device"`
+	InputVolume  float64 `yaml:"input_volume"`
+	OutputVolume float64 `yaml:"output_volume"`
+}
+
+// ProviderInfo describes a supported LLM provider.
+// It drives provider/model/api-key selection and defaults.
+type ProviderInfo struct {
+	Name         string   // canonical provider name
+	BaseURL      string   // default API base URL
+	DefaultModel string   // default model when none is set
+	APIKeyEnv    string   // env var for the API key
+	ModelEnv     string   // env var for the model name
+	URLEnv       string   // env var for a custom base URL
+	NeedsAPIKey  bool     // whether this provider typically requires a key
+	Aliases      []string // alternative names for this provider
+}
+
+// bigPickleDefaultURL is the historical default base URL.
+// It is used to decide whether a base URL is still "unset" and can be replaced.
+const bigPickleDefaultURL = "https://opencode.ai/zen/v1"
+
+// providers is the source of truth for supported LLM providers.
+// Order matters for auto-detection: earlier entries are preferred when multiple
+// env vars could match (e.g. several API keys are exported).
+var providers = []ProviderInfo{
+	{
+		Name:         "bigpickle",
+		BaseURL:      "https://opencode.ai/zen/v1",
+		DefaultModel: "big-pickle",
+		APIKeyEnv:    "OPENCODE_API_KEY",
+		ModelEnv:     "OPENCODE_MODEL",
+		URLEnv:       "OPENCODE_API_URL",
+		NeedsAPIKey:  false,
+		Aliases:      []string{"opencode"},
+	},
+	{
+		Name:         "mistral",
+		BaseURL:      "https://api.mistral.ai/v1",
+		DefaultModel: "codestral-latest",
+		APIKeyEnv:    "MISTRAL_API_KEY",
+		ModelEnv:     "MISTRAL_MODEL",
+		URLEnv:       "MISTRAL_API_URL",
+		NeedsAPIKey:  true,
+	},
+	{
+		Name:         "openrouter",
+		BaseURL:      "https://openrouter.ai/api/v1",
+		DefaultModel: "openai/gpt-4o",
+		APIKeyEnv:    "OPENROUTER_API_KEY",
+		ModelEnv:     "OPENROUTER_MODEL",
+		URLEnv:       "OPENROUTER_API_URL",
+		NeedsAPIKey:  true,
+	},
+	{
+		Name:         "groq",
+		BaseURL:      "https://api.groq.com/openai/v1",
+		DefaultModel: "llama-3.3-70b-versatile",
+		APIKeyEnv:    "GROQ_API_KEY",
+		ModelEnv:     "GROQ_MODEL",
+		URLEnv:       "GROQ_API_URL",
+		NeedsAPIKey:  true,
+	},
+	{
+		Name:         "nvidia",
+		BaseURL:      "https://integrate.api.nvidia.com/v1",
+		DefaultModel: "meta/llama-3.3-70b-instruct",
+		APIKeyEnv:    "NVIDIA_API_KEY",
+		ModelEnv:     "NVIDIA_MODEL",
+		URLEnv:       "NVIDIA_API_URL",
+		NeedsAPIKey:  true,
+		Aliases:      []string{"nim"},
+	},
+	{
+		Name:         "together",
+		BaseURL:      "https://api.together.xyz/v1",
+		DefaultModel: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+		APIKeyEnv:    "TOGETHER_API_KEY",
+		ModelEnv:     "TOGETHER_MODEL",
+		URLEnv:       "TOGETHER_API_URL",
+		NeedsAPIKey:  true,
+	},
+	{
+		Name:         "cerebras",
+		BaseURL:      "https://api.cerebras.ai/v1",
+		DefaultModel: "llama-3.3-70b",
+		APIKeyEnv:    "CEREBRAS_API_KEY",
+		ModelEnv:     "CEREBRAS_MODEL",
+		URLEnv:       "CEREBRAS_API_URL",
+		NeedsAPIKey:  true,
+	},
+	{
+		Name:         "opencode-go",
+		BaseURL:      "https://opencode.ai/zen/go/v1",
+		DefaultModel: "deepseek-v4-pro",
+		APIKeyEnv:    "OPENCODE_GO_API_KEY",
+		ModelEnv:     "OPENCODE_GO_MODEL",
+		URLEnv:       "OPENCODE_GO_API_URL",
+		NeedsAPIKey:  true,
+	},
+	{
+		Name:         "openai",
+		BaseURL:      "https://api.openai.com/v1",
+		DefaultModel: "gpt-4o",
+		APIKeyEnv:    "OPENAI_API_KEY",
+		ModelEnv:     "OPENAI_MODEL",
+		URLEnv:       "OPENAI_API_URL",
+		NeedsAPIKey:  true,
+	},
+	{
+		Name:         "deepseek",
+		BaseURL:      "https://api.deepseek.com/v1",
+		DefaultModel: "deepseek-chat",
+		APIKeyEnv:    "DEEPSEEK_API_KEY",
+		ModelEnv:     "DEEPSEEK_MODEL",
+		URLEnv:       "DEEPSEEK_API_URL",
+		NeedsAPIKey:  true,
+	},
+	{
+		Name:         "kimi",
+		BaseURL:      "https://api.moonshot.ai/v1",
+		DefaultModel: "kimi-k2.5",
+		APIKeyEnv:    "MOONSHOT_API_KEY",
+		ModelEnv:     "MOONSHOT_MODEL",
+		URLEnv:       "MOONSHOT_API_URL",
+		NeedsAPIKey:  true,
+		Aliases:      []string{"moonshot"},
+	},
+	{
+		Name:         "anthropic",
+		BaseURL:      "https://api.anthropic.com/v1",
+		DefaultModel: "claude-3.5-sonnet",
+		APIKeyEnv:    "ANTHROPIC_API_KEY",
+		ModelEnv:     "ANTHROPIC_MODEL",
+		URLEnv:       "ANTHROPIC_API_URL",
+		NeedsAPIKey:  true,
+		Aliases:      []string{"claude"},
+	},
+	{
+		Name:         "ollama",
+		BaseURL:      "http://localhost:11434",
+		DefaultModel: "",
+		APIKeyEnv:    "",
+		ModelEnv:     "OLLAMA_MODEL",
+		URLEnv:       "OLLAMA_API_URL",
+		NeedsAPIKey:  false,
+		Aliases:      []string{"ollamacloud"},
+	},
+}
+
+// providerByName returns the provider matching the canonical name or an alias.
+func providerByName(name string) (ProviderInfo, bool) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" {
+		return ProviderInfo{}, false
+	}
+	for _, p := range providers {
+		if strings.ToLower(p.Name) == name {
+			return p, true
+		}
+		for _, a := range p.Aliases {
+			if strings.ToLower(a) == name {
+				return p, true
+			}
+		}
+	}
+	return ProviderInfo{}, false
+}
+
+// isDefaultBaseURL reports whether the base URL is still considered unset.
+func isDefaultBaseURL(url string) bool {
+	return strings.TrimSpace(url) == "" || strings.TrimSpace(url) == bigPickleDefaultURL
 }
 
 // DefaultConfig returns the default configuration targeting Big Pickle.
 func DefaultConfig() *Config {
 	return &Config{
-		Provider:    "bigpickle",
-		BaseURL:     "https://opencode.ai/zen/v1",
-		Model:       "big-pickle",
-		APIKey:      "",
-		MaxTokens:   2000,
-		Temperature: 0.7,
-		TopP:        1.0,
-		AutoRun:     false,
-		Verbose:     false,
+		Provider:         "bigpickle",
+		BaseURL:          bigPickleDefaultURL,
+		Model:            "big-pickle",
+		APIKey:           "",
+		MaxTokens:        2000,
+		Temperature:      0.7,
+		TopP:             1.0,
+		AutoRun:          false,
+		Verbose:          false,
 		SafeMode:         "ask",
 		MaxOutput:        2800,
 		MaxContextTokens: 0, // 0 = disabled; set via MAX_CONTEXT_TOKENS env or config
 
 		// Voice defaults (voice_mode disabled by default)
 		Voice: VoiceConfig{
-			VoiceModeEnabled:     false,
-			NarratorEnabled:      false,
+			VoiceModeEnabled:      false,
+			NarratorEnabled:       false,
 			ActiveTranscribeModel: "voxtral-realtime",
-			ActiveTTSModel:       "voxtral-tts",
-			WakeWord:             "", // Disabled by default, set to "Robert" to enable
-			RaceSTTEnabled:       true, // Enable race mode for STT by default
+			ActiveTTSModel:        "voxtral-tts",
+			WakeWord:              "",   // Disabled by default, set to "Robert" to enable
+			RaceSTTEnabled:        true, // Enable race mode for STT by default
 			Audio: AudioConfig{
 				InputVolume:  1.0,
 				OutputVolume: 1.0,
@@ -159,26 +328,31 @@ func MaskAPIKey(key string) string {
 //  4. Defaults (Big Pickle)
 func LoadConfig() (*Config, error) {
 	cfg := DefaultConfig()
+	providerExplicit := false
 
 	// Check VERBOSE early so YAML/env logging works
 	if v := os.Getenv("VERBOSE"); v != "" {
 		cfg.Verbose = parseBool(v)
 	}
 
-	// Provider from env early
+	// Provider from env early so YAML loading knows the active provider context.
 	if v := os.Getenv("PROVIDER"); v != "" {
 		cfg.Provider = v
+		providerExplicit = true
 	}
 
 	// Try YAML files in order
 	loaded := false
 	for _, path := range configSearchPaths() {
-		err := loadYAMLFile(path, cfg)
+		providerSet, err := loadYAMLFile(path, cfg)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
 			}
 			return nil, fmt.Errorf("parsing %s: %w", path, err)
+		}
+		if providerSet {
+			providerExplicit = true
 		}
 		if cfg.Verbose {
 			fmt.Printf("  ✓ Loaded config from %s\n", path)
@@ -191,11 +365,11 @@ func LoadConfig() (*Config, error) {
 		fmt.Println("  ✓ Using default configuration")
 	}
 
-	// Env vars override YAML
-	loadEnvVars(cfg)
+	// Env vars override YAML; this may also detect provider from env keys/models.
+	loadEnvVars(cfg, providerExplicit)
 
 	// Final provider defaults (in case nothing was set)
-	applyProviderDefaults(cfg)
+	ApplyProviderDefaults(cfg)
 
 	return cfg, nil
 }
@@ -213,17 +387,20 @@ func configSearchPaths() []string {
 // loadYAMLFile reads a YAML file and unmarshals it into cfg.
 // Fields not present in the YAML file keep their current values.
 // Handles safe_mode as both bool (legacy) and string.
-func loadYAMLFile(path string, cfg *Config) error {
+// Returns true if the YAML file explicitly set the provider key.
+func loadYAMLFile(path string, cfg *Config) (bool, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	// First, unmarshal into a raw map to handle safe_mode type flexibility
 	var raw map[string]interface{}
 	if err := yaml.Unmarshal(data, &raw); err != nil {
-		return fmt.Errorf("invalid YAML: %w", err)
+		return false, fmt.Errorf("invalid YAML: %w", err)
 	}
+
+	_, providerSet := raw["provider"]
 
 	// Handle safe_mode: bool → string conversion before struct unmarshal
 	if v, ok := raw["safe_mode"]; ok {
@@ -247,29 +424,33 @@ func loadYAMLFile(path string, cfg *Config) error {
 			raw["base_url"] = v
 		}
 	}
-	if _, ok := raw["provider"]; !ok {
-		if _, hasProvider := raw["provider"]; !hasProvider {
-			// leave empty, applyProviderDefaults will handle
-		}
-	}
 
 	// Re-marshal the fixed map, then unmarshal into the struct
 	fixed, err := yaml.Marshal(raw)
 	if err != nil {
-		return fmt.Errorf("internal config error: %w", err)
+		return false, fmt.Errorf("internal config error: %w", err)
 	}
 	if err := yaml.Unmarshal(fixed, cfg); err != nil {
-		return fmt.Errorf("invalid YAML: %w", err)
+		return false, fmt.Errorf("invalid YAML: %w", err)
 	}
 
-	return nil
+	return providerSet, nil
 }
 
 // loadEnvVars reads environment variables and overrides matching config fields.
 // Supports many providers for easy free-tier switching.
-func loadEnvVars(cfg *Config) {
+// providerExplicit is true when the provider was set by env var or YAML; in
+// that case we do not auto-switch to another provider just because an API key
+// or model env var for a different provider is present.
+func loadEnvVars(cfg *Config, providerExplicit bool) {
+	// === Provider (highest priority among env vars) ===
+	if v := os.Getenv("PROVIDER"); v != "" {
+		cfg.Provider = v
+		logEnv(cfg, "PROVIDER")
+	}
+
 	// === Base URL ===
-	// Generische BASE_URL ueberschreibt immer.
+	// Generic BASE_URL always wins.
 	if v := os.Getenv("BASE_URL"); v != "" {
 		cfg.BaseURL = v
 		logEnv(cfg, "BASE_URL")
@@ -278,178 +459,74 @@ func loadEnvVars(cfg *Config) {
 		logEnv(cfg, "OPENCODE_API_URL")
 	}
 
-	// Provider-spezifische URLs nur anwenden, wenn der Provider passt oder leer ist.
-	setBaseURLIfProviderMatches := func(envVar, url string, providerCandidate ...string) {
-		if v := os.Getenv(envVar); v != "" {
-			for _, p := range providerCandidate {
-				if cfg.Provider == p || cfg.Provider == "" {
-					cfg.BaseURL = v
-					logEnv(cfg, envVar)
-					return
+	// Provider-specific URL env vars only apply when the provider matches
+	// or no provider has been chosen yet.
+	for _, p := range providers {
+		if p.URLEnv == "" {
+			continue
+		}
+		if v := os.Getenv(p.URLEnv); v != "" {
+			if cfg.Provider == "" || cfg.Provider == p.Name || matchesAlias(cfg.Provider, p) {
+				cfg.BaseURL = v
+				logEnv(cfg, p.URLEnv)
+				if cfg.Provider == "" {
+					cfg.Provider = p.Name
 				}
 			}
 		}
 	}
 
-	setBaseURLIfProviderMatches("MISTRAL_API_URL", "", "mistral")
-	setBaseURLIfProviderMatches("OLLAMA_API_URL", "", "ollama", "ollamacloud")
-	setBaseURLIfProviderMatches("NVIDIA_API_URL", "", "nvidia", "nim")
-	setBaseURLIfProviderMatches("GROQ_API_URL", "", "groq")
-	setBaseURLIfProviderMatches("OPENCODE_GO_API_URL", "", "opencode-go")
-	setBaseURLIfProviderMatches("ANTHROPIC_API_URL", "", "anthropic", "claude")
+	// Whether the provider has been explicitly pinned (not just the default).
+	providerLocked := providerExplicit || (cfg.Provider != "" && cfg.Provider != "bigpickle")
 
-	// OPENROUTER_API_URL switcht auch den Provider.
-	if v := os.Getenv("OPENROUTER_API_URL"); v != "" {
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" || cfg.Provider == "openrouter" {
-			cfg.BaseURL = v
-			logEnv(cfg, "OPENROUTER_API_URL")
-			if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-				cfg.Provider = "openrouter"
+	// === API Key ===
+	// Only use a key that belongs to the current provider.
+	// For the default provider (bigpickle/opencode) no key is required, but if a
+	// provider-specific key env var is set we auto-switch to that provider.
+	keyMatched := false
+	if info, ok := providerByName(cfg.Provider); ok && info.APIKeyEnv != "" {
+		if v := os.Getenv(info.APIKeyEnv); v != "" {
+			cfg.APIKey = v
+			logEnv(cfg, info.APIKeyEnv)
+			keyMatched = true
+		}
+	}
+	if !keyMatched && !providerLocked {
+		// No explicit provider chosen yet: detect from a matching API key env var.
+		for _, p := range providers {
+			if p.APIKeyEnv == "" {
+				continue
+			}
+			if v := os.Getenv(p.APIKeyEnv); v != "" {
+				cfg.APIKey = v
+				cfg.Provider = p.Name
+				logEnv(cfg, p.APIKeyEnv)
+				break
 			}
 		}
 	}
 
-	// === API Key (many common names) ===
-	// Nur den zum Provider passenden Key verwenden.
-	// Bei BigPickle (Default) wird OHNE Key gearbeitet, wenn OPENCODE_API_KEY nicht gesetzt ist.
-	switch {
-	case cfg.Provider == "bigpickle" || cfg.Provider == "opencode":
-		if v := os.Getenv("OPENCODE_API_KEY"); v != "" {
-			cfg.APIKey = v
-			logEnv(cfg, "OPENCODE_API_KEY")
-		}
-		// BigPickle/opencode funktioniert auch ohne Key — keine Fallbacks auf andere Provider.
-
-	case cfg.Provider == "mistral":
-		if v := os.Getenv("MISTRAL_API_KEY"); v != "" {
-			cfg.APIKey = v
-			logEnv(cfg, "MISTRAL_API_KEY")
-		}
-
-	case cfg.Provider == "openrouter":
-		if v := os.Getenv("OPENROUTER_API_KEY"); v != "" {
-			cfg.APIKey = v
-			logEnv(cfg, "OPENROUTER_API_KEY")
-		}
-		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
-			cfg.BaseURL = "https://openrouter.ai/api/v1"
-		}
-
-	case cfg.Provider == "nvidia" || cfg.Provider == "nim":
-		if v := os.Getenv("NVIDIA_API_KEY"); v != "" {
-			cfg.APIKey = v
-			logEnv(cfg, "NVIDIA_API_KEY")
-		}
-		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
-			cfg.BaseURL = "https://integrate.api.nvidia.com/v1"
-		}
-
-	case cfg.Provider == "groq":
-		if v := os.Getenv("GROQ_API_KEY"); v != "" {
-			cfg.APIKey = v
-			logEnv(cfg, "GROQ_API_KEY")
-		}
-
-	case cfg.Provider == "together":
-		if v := os.Getenv("TOGETHER_API_KEY"); v != "" {
-			cfg.APIKey = v
-			logEnv(cfg, "TOGETHER_API_KEY")
-		}
-
-	case cfg.Provider == "cerebras":
-		if v := os.Getenv("CEREBRAS_API_KEY"); v != "" {
-			cfg.APIKey = v
-			logEnv(cfg, "CEREBRAS_API_KEY")
-		}
-
-	case cfg.Provider == "opencode-go":
-		if v := os.Getenv("OPENCODE_GO_API_KEY"); v != "" {
-			cfg.APIKey = v
-			logEnv(cfg, "OPENCODE_GO_API_KEY")
-		}
-		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
-			cfg.BaseURL = "https://opencode.ai/zen/go/v1"
-		}
-
-	case cfg.Provider == "anthropic" || cfg.Provider == "claude":
-		if v := os.Getenv("ANTHROPIC_API_KEY"); v != "" {
-			cfg.APIKey = v
-			logEnv(cfg, "ANTHROPIC_API_KEY")
-		}
-
-	case cfg.Provider == "ollama" || cfg.Provider == "ollamacloud":
-		// Ollama braucht meist keinen Key — ignoriere alle Fallbacks.
-
-	case cfg.Provider == "":
-		// Fallback: kein expliziter Provider gesetzt.
-		// Nimm OPENCODE_API_KEY, aber nur wenn gesetzt — sonst kein Key.
-		if v := os.Getenv("OPENCODE_API_KEY"); v != "" {
-			cfg.APIKey = v
-			logEnv(cfg, "OPENCODE_API_KEY")
-		}
-
-	default:
-		// Bei unbekanntem Provider: probiere OPENCODE_API_KEY als letzten Fallback
-		if v := os.Getenv("OPENCODE_API_KEY"); v != "" {
-			cfg.APIKey = v
-			logEnv(cfg, "OPENCODE_API_KEY")
-		}
-	}
-
 	// === Model ===
+	// Generic MODEL always wins.
 	if v := os.Getenv("MODEL"); v != "" {
 		cfg.Model = v
 		logEnv(cfg, "MODEL")
-	} else if v := os.Getenv("OPENCODE_MODEL"); v != "" {
-		cfg.Model = v
-		logEnv(cfg, "OPENCODE_MODEL")
-	} else if v := os.Getenv("MISTRAL_MODEL"); v != "" {
-		cfg.Model = v
-		logEnv(cfg, "MISTRAL_MODEL")
-	} else if v := os.Getenv("OLLAMA_MODEL"); v != "" {
-		cfg.Model = v
-		logEnv(cfg, "OLLAMA_MODEL")
-	} else if v := os.Getenv("NVIDIA_MODEL"); v != "" {
-		cfg.Model = v
-		logEnv(cfg, "NVIDIA_MODEL")
-	} else if v := os.Getenv("OPENROUTER_MODEL"); v != "" {
-		cfg.Model = v
-		logEnv(cfg, "OPENROUTER_MODEL")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "openrouter"
-		}
-		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
-			cfg.BaseURL = "https://openrouter.ai/api/v1"
-		}
-	} else if v := os.Getenv("GROQ_MODEL"); v != "" {
-		cfg.Model = v
-		logEnv(cfg, "GROQ_MODEL")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "groq"
-		}
-	} else if v := os.Getenv("TOGETHER_MODEL"); v != "" {
-		cfg.Model = v
-		logEnv(cfg, "TOGETHER_MODEL")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "together"
-		}
-	} else if v := os.Getenv("CEREBRAS_MODEL"); v != "" {
-		cfg.Model = v
-		logEnv(cfg, "CEREBRAS_MODEL")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "cerebras"
-		}
-	} else if v := os.Getenv("OPENCODE_GO_MODEL"); v != "" {
-		cfg.Model = v
-		logEnv(cfg, "OPENCODE_GO_MODEL")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "opencode-go"
-		}
-	} else if v := os.Getenv("ANTHROPIC_MODEL"); v != "" {
-		cfg.Model = v
-		logEnv(cfg, "ANTHROPIC_MODEL")
-		if cfg.Provider == "" || cfg.Provider == "bigpickle" {
-			cfg.Provider = "anthropic"
+	} else {
+		// Provider-specific model env vars.
+		for _, p := range providers {
+			if p.ModelEnv == "" {
+				continue
+			}
+			if v := os.Getenv(p.ModelEnv); v != "" {
+				if !providerLocked || cfg.Provider == p.Name || matchesAlias(cfg.Provider, p) {
+					cfg.Model = v
+					logEnv(cfg, p.ModelEnv)
+					if !providerLocked {
+						cfg.Provider = p.Name
+					}
+					break
+				}
+			}
 		}
 	}
 
@@ -496,134 +573,142 @@ func loadEnvVars(cfg *Config) {
 		cfg.Verbose = parseBool(v)
 	}
 
-	// Apply smart provider defaults if not explicitly set
-	applyProviderDefaults(cfg)
+	// Apply smart provider defaults if not explicitly set.
+	ApplyProviderDefaults(cfg)
 }
 
-// applyProviderDefaults sets sensible BaseURL + Model based on provider or detected usage.
+// matchesAlias reports whether the given name matches the provider or an alias.
+func matchesAlias(name string, p ProviderInfo) bool {
+	name = strings.ToLower(name)
+	if name == strings.ToLower(p.Name) {
+		return true
+	}
+	for _, a := range p.Aliases {
+		if name == strings.ToLower(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// ApplyProviderDefaults sets sensible BaseURL + Model based on provider or detected usage.
 // This makes free-tier hopping (BigPickle/opencode <-> Mistral/Codestral <-> OpenRouter <-> Ollama <-> NVIDIA) painless.
-func applyProviderDefaults(cfg *Config) {
-	provider := strings.ToLower(cfg.Provider)
-	model := strings.ToLower(cfg.Model)
-
-	// 1. Provider-specific defaults (only fill if not already set)
-	switch provider {
-	case "bigpickle", "opencode":
-		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
-			cfg.BaseURL = "https://opencode.ai/zen/v1"
-		}
-		if cfg.Model == "" {
-			cfg.Model = "big-pickle"
-		}
-	case "mistral":
-		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
-			cfg.BaseURL = "https://api.mistral.ai/v1"
-		}
-		if cfg.Model == "" || cfg.Model == "big-pickle" {
-			cfg.Model = "codestral-latest"
-		}
-	case "ollama", "ollamacloud":
-		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
-			cfg.BaseURL = "http://localhost:11434/v1"
-		}
-	case "nvidia", "nim":
-		if cfg.BaseURL == "" || cfg.BaseURL == "https://opencode.ai/zen/v1" {
-			cfg.BaseURL = "https://integrate.api.nvidia.com/v1"
-		}
-		if cfg.Model == "" || cfg.Model == "big-pickle" {
-			cfg.Model = "meta/llama-3.3-70b-instruct"  // current strong free model
-		}
-	case "openrouter":
-		cfg.BaseURL = "https://openrouter.ai/api/v1"
-		if cfg.Model == "" || cfg.Model == "big-pickle" {
-			cfg.Model = "openai/gpt-4o" // popular default on OpenRouter
-		}
-	case "opencode-go":
-		cfg.BaseURL = "https://opencode.ai/zen/go/v1"
-		if cfg.Model == "" || cfg.Model == "big-pickle" {
-			cfg.Model = "deepseek-v4-pro" // example from registry
-		}
-	case "groq":
-		cfg.BaseURL = "https://api.groq.com/openai/v1"
-		if cfg.Model == "" || cfg.Model == "big-pickle" {
-			cfg.Model = "llama-3.3-70b-versatile"
-		}
-	case "together":
-		cfg.BaseURL = "https://api.together.xyz/v1"
-		if cfg.Model == "" || cfg.Model == "big-pickle" {
-			cfg.Model = "meta-llama/Llama-3.3-70B-Instruct-Turbo"
-		}
-	case "cerebras":
-		cfg.BaseURL = "https://api.cerebras.ai/v1"
-		if cfg.Model == "" || cfg.Model == "big-pickle" {
-			cfg.Model = "llama-3.3-70b"
-		}
-	case "anthropic", "claude":
-		cfg.BaseURL = "https://api.anthropic.com/v1"
-		if cfg.Model == "" || cfg.Model == "big-pickle" {
-			cfg.Model = "claude-3.5-sonnet"
+//
+// The provider is re-derived from the model name only when no explicit provider
+// has been chosen yet (empty or still the default "bigpickle"). This preserves
+// an explicit PROVIDER env var or config file setting. For runtime model switches
+// use SwitchModel, which always re-derives the provider from the model name.
+func ApplyProviderDefaults(cfg *Config) {
+	// 1. Detect provider from explicit model-name hints when no explicit provider is set.
+	if cfg.Provider == "" || cfg.Provider == "bigpickle" {
+		if detected := detectProviderFromModel(cfg.Model); detected != "" {
+			cfg.Provider = detected
 		}
 	}
 
-	// 2. Model-name based auto detection (strong hints override default BigPickle URL)
-	if strings.Contains(model, "codestral") || strings.Contains(model, "mistral") {
-		if cfg.BaseURL == "https://opencode.ai/zen/v1" || cfg.BaseURL == "" {
-			cfg.BaseURL = "https://api.mistral.ai/v1"
-			if cfg.Provider == "bigpickle" || cfg.Provider == "" {
-				cfg.Provider = "mistral"
-			}
+	// 2. Apply provider-specific defaults.
+	if info, ok := providerByName(cfg.Provider); ok {
+		if isDefaultBaseURL(cfg.BaseURL) {
+			cfg.BaseURL = info.BaseURL
 		}
-	} else if strings.Contains(model, "nvidia") || strings.HasPrefix(model, "meta/") || strings.HasPrefix(model, "mistralai/") || strings.HasPrefix(model, "qwen/") || strings.HasPrefix(model, "deepseek-ai/") {
-		if cfg.BaseURL == "https://opencode.ai/zen/v1" || cfg.BaseURL == "" {
-			cfg.BaseURL = "https://integrate.api.nvidia.com/v1"
-			if cfg.Provider == "bigpickle" || cfg.Provider == "" {
-				cfg.Provider = "nvidia"
-			}
-		}
-	} else if strings.Contains(model, ":") { // looks like ollama tag (qwen:14b)
-		if cfg.BaseURL == "https://opencode.ai/zen/v1" || cfg.BaseURL == "" {
-			cfg.BaseURL = "http://localhost:11434/v1"
-			if cfg.Provider == "bigpickle" || cfg.Provider == "" {
-				cfg.Provider = "ollama"
-			}
-		}
-	} else if strings.Contains(model, "/") {
-		// Many OpenRouter models use "vendor/model" format, e.g. "anthropic/claude-3.5-sonnet"
-		if cfg.BaseURL == "https://opencode.ai/zen/v1" || cfg.BaseURL == "" {
-			cfg.BaseURL = "https://openrouter.ai/api/v1"
-			if cfg.Provider == "bigpickle" || cfg.Provider == "" {
-				cfg.Provider = "openrouter"
+		if cfg.Model == "" || cfg.Model == "big-pickle" {
+			if info.DefaultModel != "" {
+				cfg.Model = info.DefaultModel
 			}
 		}
 	}
 
-	// Final force: nur bei leerem Provider per Key erkennen.
-	currentProvider := strings.ToLower(cfg.Provider)
-
-	if currentProvider == "" {
-		if os.Getenv("NVIDIA_API_KEY") != "" {
-			cfg.BaseURL = "https://integrate.api.nvidia.com/v1"
-			cfg.Provider = "nvidia"
-		} else if os.Getenv("OPENROUTER_API_KEY") != "" {
-			cfg.BaseURL = "https://openrouter.ai/api/v1"
-			cfg.Provider = "openrouter"
-		}
-	}
-
-	// Wenn immer noch kein Provider, fall back to bigpickle.
+	// 3. If still no provider, fall back to bigpickle.
 	if cfg.Provider == "" {
 		cfg.Provider = "bigpickle"
 	}
+	if isDefaultBaseURL(cfg.BaseURL) {
+		cfg.BaseURL = bigPickleDefaultURL
+	}
+	if cfg.Model == "" {
+		cfg.Model = "big-pickle"
+	}
+}
+
+// SwitchModel updates the model and re-derives provider/base URL from it.
+// Use this for runtime model switches (e.g. %model command or interactive menu).
+func SwitchModel(cfg *Config, model string) {
+	cfg.Model = model
+	if detected := detectProviderFromModel(model); detected != "" {
+		cfg.Provider = detected
+	}
+	ApplyProviderDefaults(cfg)
+}
+
+// detectProviderFromModel returns a provider guess based on the model name.
+// It is used to switch provider/base URL automatically when the user changes
+// the model at runtime or via env vars.
+func detectProviderFromModel(model string) string {
+	m := strings.ToLower(model)
+	if m == "" {
+		return ""
+	}
+
+	// Big Pickle / opencode.ai native model.
+	if m == "big-pickle" {
+		return "bigpickle"
+	}
+
+	// OpenAI models.
+	if strings.HasPrefix(m, "gpt-") || strings.HasPrefix(m, "o3") || strings.HasPrefix(m, "o4-") || strings.HasPrefix(m, "text-embedding-") {
+		return "openai"
+	}
+
+	// Anthropic / Claude models.
+	if strings.HasPrefix(m, "claude-") || strings.HasPrefix(m, "claude") {
+		return "anthropic"
+	}
+
+	// DeepSeek models.
+	if strings.HasPrefix(m, "deepseek-") {
+		return "deepseek"
+	}
+
+	// Kimi / Moonshot models.
+	if strings.HasPrefix(m, "kimi-") || strings.HasPrefix(m, "moonshot-") {
+		return "kimi"
+	}
+
+	// Mistral models.
+	if strings.Contains(m, "codestral") || strings.Contains(m, "mistral") || strings.HasPrefix(m, "ministral") || strings.HasPrefix(m, "pixtral") {
+		return "mistral"
+	}
+
+	// Groq often serves Llama / Mixtral / Gemma models.
+	if strings.Contains(m, "llama-") && strings.Contains(m, "versatile") {
+		return "groq"
+	}
+
+	// Ollama tags contain a colon, e.g. "qwen2.5-coder:14b".
+	if strings.Contains(m, ":") {
+		return "ollama"
+	}
+
+	// NVIDIA NIM models commonly use these prefixes.
+	nvidiaPrefixes := []string{"meta/", "mistralai/", "qwen/", "deepseek-ai/", "nvidia/"}
+	for _, prefix := range nvidiaPrefixes {
+		if strings.HasPrefix(m, prefix) {
+			return "nvidia"
+		}
+	}
+
+	// OpenRouter and similar routers use "vendor/model" format.
+	if strings.Contains(m, "/") {
+		return "openrouter"
+	}
+
+	return ""
 }
 
 // logEnv prints a verbose message when an env var overrides config.
 func logEnv(cfg *Config, name string) {
 	if cfg.Verbose {
-		if strings.Contains(strings.ToLower(name), "key") {
-			fmt.Printf("  ✓ Using environment variable %s\n", name)
-		} else {
-			fmt.Printf("  ✓ Using environment variable %s\n", name)
-		}
+		fmt.Printf("  ✓ Using environment variable %s\n", name)
 	}
 }
 
