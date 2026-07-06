@@ -89,16 +89,16 @@ func WriteFile(path string, content string, appendMode bool) error {
 
 	// Open file
 	var file *os.File
-	var err error
+	var fileErr error
 	
 	if appendMode {
-		file, err = os.OpenFile(expandedPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+		file, fileErr = os.OpenFile(expandedPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	} else {
-		file, err = os.Create(expandedPath)
+		file, fileErr = os.Create(expandedPath)
 	}
 	
-	if err != nil {
-		return fmt.Errorf("failed to open file for writing: %w", err)
+	if fileErr != nil {
+		return fmt.Errorf("failed to open file for writing: %w", fileErr)
 	}
 	defer file.Close()
 

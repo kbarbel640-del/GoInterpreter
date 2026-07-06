@@ -149,7 +149,8 @@ func StateLoad(key string) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
-	return sm.Load(key)
+	value, exists := sm.Load(key)
+	return value, exists, nil
 }
 
 // StateDelete removes a key from the global state.
