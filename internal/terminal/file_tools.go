@@ -51,8 +51,8 @@ func ReadFile(path string, nLines int) error {
 	// Display content
 	if nLines <= 0 {
 		// Display full file with syntax highlighting
-		ext := string(content)
-		coloredText := syntaxHighlight(expandedPath, text)
+		contentStr := string(content)
+		coloredText := syntaxHighlight(expandedPath, contentStr)
 		fileReadColor.Println(coloredText)
 	} else {
 		// Display first/last n lines
@@ -149,12 +149,12 @@ func GrepFile(pattern, path string, caseSensitive bool) error {
 	found := false
 	
 	for {
-		line, err := reader.ReadString('\n')
-		if err != nil {
-			if err == io.EOF {
+		line, readErr := reader.ReadString('\n')
+		if readErr != nil {
+			if readErr == io.EOF {
 				break
 			}
-			return fmt.Errorf("failed to read file: %w", err)
+			return fmt.Errorf("failed to read file: %w", readErr)
 		}
 		
 		lineNum++
@@ -291,27 +291,25 @@ func expandPath(path string) (string, error) {
 
 // syntaxHighlight applies syntax highlighting based on file extension.
 func syntaxHighlight(path, content string) string {
-	ext := content
-	
 	// Detect file type from extension
 	extension := strings.ToLower(filepath.Ext(path))
 	
 	switch extension {
 	case ".go":
-		text = highlightGo(text)
+		return highlightGo(content)
 	case ".yaml", ".yml":
-		text = highlightYAML(text)
+		return highlightYAML(content)
 	case ".json":
-		text = highlightJSON(text)
+		return highlightJSON(content)
 	case ".py":
-		text = highlightPython(text)
+		return highlightPython(content)
 	case ".sh", ".bash":
-		text = highlightBash(text)
+		return highlightBash(content)
 	case ".md":
-		text = highlightMarkdown(text)
+		return highlightMarkdown(content)
+	default:
+		return content
 	}
-	
-	return text
 }
 
 // highlightGo applies Go syntax highlighting.
