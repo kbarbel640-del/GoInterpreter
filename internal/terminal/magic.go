@@ -44,6 +44,15 @@ func (r *REPL) handleMagic(input string) bool {
 		yellow.Printf("  %%listen [sek]     - Nimm Sprach-eingabe auf (default 5s)\n")
 		yellow.Printf("  %%speak <text>     - Sag den Text per TTS (lokal oder Mistral)\n")
 		yellow.Printf("  %%menu             - Interaktives Menü für Einstellungen\n")
+		yellow.Printf("\n")
+		yellow.Printf("  File Tools:\n")
+		yellow.Printf("  %%read <file> [n]  - Zeige Dateiinhalt (n=Zeilen, default: alle)\n")
+		yellow.Printf("  %%write <file> <text> - Schreibe Text in Datei (überschreibt)\n")
+		yellow.Printf("  %%append <file> <text> - Füge Text an Datei an\n")
+		yellow.Printf("  %%grep <pattern> <file> [-i] - Suche in Datei (default: case insensitive)\n")
+		yellow.Printf("  %%tail <file> [n]  - Zeige letzte n Zeilen (default: 10)\n")
+		yellow.Printf("  %%head <file> [n]  - Zeige erste n Zeilen (default: 10)\n")
+		yellow.Printf("  %%ls [path]        - Liste Dateien im Verzeichnis\n")
 
 	case "reset":
 		r.interp.Reset()
@@ -254,6 +263,104 @@ func (r *REPL) handleMagic(input string) bool {
 
 	case "menu":
 		ShowMainMenu(r.interp.Config, r.interp, r.voiceMgr)
+
+	// File tools
+	case "read":
+		if len(args) == 0 {
+			red.Println("Usage: %%read <file> [n]")
+			red.Println("  n = number of lines to show (default: all)")
+			break
+		}
+		path := args[0]
+		nLines := 0
+		if len(args) > 1 {
+			fmt.Sscan(args[1], &nLines)
+		}
+		if err := ReadFile(path, nLines); err != nil {
+			red.Printf("Read error: %v\n", err)
+		}
+
+	case "write":
+		if len(args) < 2 {
+			red.Println("Usage: %%write <file> <content>")
+			break
+		}
+		path := args[0]
+		content := strings.Join(args[1:], " ")
+		if err := WriteFile(path, content, false); err != nil {
+			red.Printf("Write error: %v\n", err)
+		}
+
+	case "append":
+		if len(args) < 2 {
+			red.Println("Usage: %%append <file> <content>")
+			break
+		}
+		path := args[0]
+		content := strings.Join(args[1:], " ")
+		if err := WriteFile(path, content, true); err != nil {
+			red.Printf("Append error: %v\n", err)
+		}
+
+	case "grep":
+		if len(args) < 2 {
+			red.Println("Usage: %%grep <pattern> <file> [-i]")
+			red.Println("  -i = case insensitive (default)")
+			break
+		}
+		pattern := args[0]
+		path := args[1]
+		caseSensitive := false
+		if len(args) > 2 && args[2] == "-i" {
+			caseSensitive = true
+		}
+		if err := GrepFile(pattern, path, caseSensitive); err != nil {
+			red.Printf("Grep error: %v\n", err)
+		}
+
+	case "tail":
+		if len(args) == 0 {
+			red.Println("Usage: %%tail <file> [n]")
+			red.Println("  n = number of lines (default: 10)")
+			break
+		}
+		path := args[0]
+		n := 10
+		if len(args) > 1 {
+			fmt.Sscan(args[1], &n)
+		}
+		if err := TailFile(path, n); err != nil {
+			red.Printf("Tail error: %v\n", err)
+		}
+
+	case "head":
+		if len(args) == 0 {
+			red.Println("Usage: %%head <file> [n]")
+			red.Println("  n = number of lines (default: 10)")
+			break
+		}
+		path := args[0]
+		n := 10
+		if len(args) > 1 {
+			fmt.Sscan(args[1], &n)
+		}
+		if err := HeadFile(path, n); err != nil {
+			red.Printf("Head error: %v\n", err)
+		}
+
+	case "ls":
+		path := "."
+		if len(args) > 0 {
+			path = args[0]
+		}
+		files, err := ListFiles(path)
+		if err != nil {
+			red.Printf("List error: %v\n", err)
+			break
+		}
+		for _, f := range files {
+			fmt.Println(f)
+		}
 
 	case "exit":
 		return true
