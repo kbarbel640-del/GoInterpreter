@@ -34,6 +34,10 @@ type Interpreter struct {
 
 // New creates a ready-to-use Interpreter with default executor.
 func New(cfg *utils.Config) *Interpreter {
+	// Apply custom system prompt from config before building messages.
+	if cfg.SystemPrompt != "" {
+		llm.SetSystemPrompt(cfg.SystemPrompt)
+	}
 	return &Interpreter{
 		Config:    cfg,
 		LLMClient: llm.NewClient(cfg),

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kbarbel640-del/GoInterpreter/internal/core"
+	"github.com/kbarbel640-del/GoInterpreter/internal/llm"
 	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
 )
 
@@ -168,6 +169,46 @@ func TestE2E_BigPickle_MultiTurn(t *testing.T) {
 
 	// Cleanup
 	_ = exec.Command("rm", "-f", "/tmp/gointerp_test.txt").Run()
+}
+
+// TestNew_AppliesConfigSystemPrompt verifies that cfg.SystemPrompt is applied
+// to the LLM when creating a new Interpreter.
+func TestNew_AppliesConfigSystemPrompt(t *testing.T) {
+	// Reset global state first.
+	llm.SetSystemPrompt("")
+	custom := "You are a test robot."
+	cfg := bigPickleConfig()
+	cfg.SystemPrompt = custom
+
+	_ = core.New(cfg)
+
+	got := llm.GetSystemPrompt()
+	if got != custom {
+		t.Errorf("GetSystemPrompt() = %q, want %q", got, custom)
+	}
+
+	// Cleanup: reset global state so other tests aren't affected.
+	llm.SetSystemPrompt("")
+}
+
+// TestNew_UsesDefaultSystemPromptWhenConfigEmpty verifies that an empty
+// cfg.SystemPrompt leaves the default prompt in place.
+func TestNew_UsesDefaultSystemPromptWhenConfigEmpty(t *testing.T) {
+	llm.SetSystemPrompt("") // reset
+	cfg := bigPickleConfig()
+	cfg.SystemPrompt = "" // explicit
+
+	_ = core.New(cfg)
+
+	got := llm.GetSystemPrompt()
+	if got == "" {
+		t.Error("expected default prompt, got empty")
+	}
+	if got == "You are a test robot." {
+		t.Error("unexpected leftover custom prompt")
+	}
+
+	llm.SetSystemPrompt("") // reset
 }
 
 // TestE2E_BigPickle_ContextPreservedAcrossTurns verifies that tool output

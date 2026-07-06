@@ -158,5 +158,5 @@ auto_run: false
 # Enable safety checks before code execution
 safe_mode: true
 
-# Custom system message (leave empty for default)
-system_message: ""
+# Custom system prompt (leave empty for default)
+system_prompt: ""
