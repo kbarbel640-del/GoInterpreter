@@ -3,16 +3,56 @@ package terminal
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/fatih/color"
 	"github.com/kbarbel640-del/GoInterpreter/internal/core"
 	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
 	"github.com/kbarbel640-del/GoInterpreter/internal/voice"
 )
+
+// OllamaModel represents a model available in Ollama.
+type OllamaModel struct {
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	Digest    string `json:"digest"`
+	ModifiedAt time.Time `json:"modified_at"`
+}
+
+// getOllamaModels fetches available models from a running Ollama instance.
+func getOllamaModels() ([]OllamaModel, error) {
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get("http://localhost:11434/api/tags")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("Ollama API returned status %d", resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	var response struct {
+		Models []OllamaModel `json:"models"`
+	}
+	if err := json.Unmarshal(body, &response); err != nil {
+		return nil, err
+	}
+
+	return response.Models, nil
+}
 
 var (
 	menuTitle = color.New(color.FgHiCyan, color.Bold)
@@ -148,7 +188,31 @@ func CreateMainMenu(cfg *utils.Config, interp *core.Interpreter, voiceMgr *voice
 	// Modellauswahl
 	modelMenu := NewMenu("Modell auswählen", cfg)
 	
-	// Available models from config
+	// Check if Ollama is running and get available models
+	ollamaModels, err := getOllamaModels()
+	if err == nil && len(ollamaModels) > 0 {
+		// Add Ollama models to the list
+		for i, model := range ollamaModels {
+			modelMenu.AddItem(fmt.Sprintf("%d", i+1), model.Name, func(m *Menu) error {
+				cfg.Provider = "ollama"
+				cfg.BaseURL = "http://localhost:11434"
+				cfg.Model = model.Name
+				cfg.APIKey = "" // No API key needed for Ollama
+				menuInfo.Printf("Modell gesetzt auf: %s (Ollama)\n", model.Name)
+				return nil
+			})
+		}
+		// Add separator
+		modelMenu.AddItem("", "---", func(m *Menu) error { return nil })
+		modelMenu.AddItem("", "Andere Provider:", func(m *Menu) error { return nil })
+		modelMenu.AddItem("", "---", func(m *Menu) error { return nil })
+	} else if err != nil {
+		// Ollama is not running - show error message
+		modelMenu.AddItem("", fmt.Sprintf("Ollama nicht verfügbar: %v", err), func(m *Menu) error { return nil })
+		modelMenu.AddItem("", "---", func(m *Menu) error { return nil })
+	}
+
+	// Available models from other providers
 	availableModels := []string{
 		"big-pickle",
 		"codestral-latest",
@@ -164,8 +228,14 @@ func CreateMainMenu(cfg *utils.Config, interp *core.Interpreter, voiceMgr *voice
 		availableModels = append(availableModels, cfg.Model)
 	}
 	
+	// Start index after Ollama models
+	startIndex := 1
+	if len(ollamaModels) > 0 {
+		startIndex = len(ollamaModels) + 4 // +4 for 3 separators + offset
+	}
+	
 	for i, model := range availableModels {
-		modelMenu.AddItem(fmt.Sprintf("%d", i+1), model, func(m *Menu) error {
+		modelMenu.AddItem(fmt.Sprintf("%d", startIndex+i), model, func(m *Menu) error {
 			cfg.Model = model
 			menuInfo.Printf("Modell gesetzt auf: %s\n", model)
 			return nil

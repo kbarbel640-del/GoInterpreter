@@ -49,6 +49,12 @@ func NewClient(cfg *utils.Config) Client {
 	provider := strings.ToLower(cfg.Provider)
 	baseURL := strings.TrimRight(cfg.BaseURL, "/")
 
+	// Set default base URL for Ollama if not configured
+	if provider == "ollama" && baseURL == "" {
+		cfg.BaseURL = "http://localhost:11434"
+		baseURL = cfg.BaseURL
+	}
+
 	switch provider {
 	case "anthropic", "claude":
 		return &AnthropicClient{
@@ -56,6 +62,8 @@ func NewClient(cfg *utils.Config) Client {
 			httpClient: &http.Client{Timeout: 120 * time.Second},
 			endpoint:   baseURL + "/messages",
 		}
+	case "ollama":
+		return NewOllamaClient(cfg)
 	default:
 		return &OpenAIClient{
 			config:     cfg,

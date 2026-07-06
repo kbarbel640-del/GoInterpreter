@@ -32,10 +32,11 @@
 #   openrouter.ai   → https://openrouter.ai/api/v1
 #   mistral         → https://api.mistral.ai/v1
 #   nvidia          → https://integrate.api.nvidia.com/v1
-#   ollama local    → http://localhost:11434/v1
+#   ollama local    → http://localhost:11434 (native API)
 base_url: "https://opencode.ai/zen/v1"
 
 # Model to use
+# For Ollama, use models like: llama3.2, mistral, phi3, qwen2.5-coder
 model: "big-pickle"
 
 # API Key (Bearer token)
@@ -84,7 +85,13 @@ api_key: ""
 #   Base URL: https://api.mistral.ai/v1
 #   Get models: curl https://api.mistral.ai/v1/models -H "Authorization: Bearer $MISTRAL_API_KEY"
 #
-# Ollama (local)
+# Ollama (local) - NO API KEY NEEDED!
+#   export PROVIDER=ollama
+#   export OLLAMA_MODEL=llama3.2
+#   export BASE_URL=http://localhost:11434
+#   # or use the default base_url (http://localhost:11434)
+#   # Popular models: llama3.2, mistral, phi3, qwen2.5-coder, deepseek-coder-v2
+#   # List local models: curl http://localhost:11434/api/tags
 #   export OLLAMA_MODEL=qwen2.5-coder:14b
 #   # or qwen2.5-coder:32b, deepseek-coder-v2, etc.
 #   # Base URL defaults to http://localhost:11434/v1
