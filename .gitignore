@@ -9,6 +9,7 @@ openinterpreter-go
 # Build output
 /bin/
 /dist/
+/internal/webdashboard/dist/
 
 # Test binary, built with `go test -c`
 *.test

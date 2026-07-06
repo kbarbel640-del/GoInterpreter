@@ -26,6 +26,8 @@ ANTHROPIC_API_KEY=sk-ant-... ./bin/gointerpreter
 ./bin/gointerpreter --auto-run          # skip permission prompts
 ./bin/gointerpreter --safe-mode off     # disable security scanning
 ./bin/gointerpreter --verbose           # show API calls
+./bin/gointerpreter --web-dashboard     # start the web dashboard on http://localhost:8080
+./bin/gointerpreter --web-dashboard --web-port 3000
 ```
 
 ---
@@ -51,6 +53,7 @@ ANTHROPIC_API_KEY=sk-ant-... ./bin/gointerpreter
 | Context trimming (avoid token limit errors) | ✅ |
 | Voice input / output (STT + TTS, Mistral & local) | ✅ |
 | Config dashboard (Bubble Tea TUI) | ✅ |
+| Web dashboard (React + Go HTTP server) | ✅ |
 | Macro recording & playback + persistent key/value state | ✅ |
 | SQLite memory store (sessions / decisions / learnings) | ⚠ built, not yet wired |
 
@@ -154,6 +157,8 @@ max_context_tokens: 8000  # auto-trim if over
 
 ## Config Dashboard
 
+### TUI Dashboard
+
 Open the interactive TUI configurator with:
 
 ```bash
@@ -164,15 +169,36 @@ Open the interactive TUI configurator with:
 Or launch directly:
 
 ```bash
-./bin/gointerpreter --dashboard   # if implemented as CLI flag
+./bin/gointerpreter --dashboard
 ```
 
-The dashboard has four tabs:
+The TUI dashboard has four tabs:
 
 1. **Provider** — pick the active provider
 2. **API Keys** — enter keys per provider (masked; only the active provider's key is saved)
 3. **Models** — manage a favorite-model list; only favorites appear in `%menu`
 4. **Preview & Save** — YAML preview and `ctrl+s` to write `config.yaml`
+
+### Web Dashboard
+
+Launch the React-based web dashboard:
+
+```bash
+./bin/gointerpreter --web-dashboard        # http://localhost:8080
+./bin/gointerpreter --web-dashboard --web-port 3000
+```
+
+The web dashboard reads sessions, decisions, learnings, macros, and search results from the embedded SQLite memory store and lets you view and update providers and settings.
+
+Build the frontend first (output is embedded into the Go binary):
+
+```bash
+cd dashboard/app
+npm install
+npm run build
+cd ../..
+go build -o bin/gointerpreter ./cmd/gointerpreter
+```
 
 Favorite models in `config.yaml`:
 
@@ -189,7 +215,7 @@ favorite_models:
 ## Architecture
 
 ```
-cmd/gointerpreter/          Entry point, CLI flags, --dashboard, version
+cmd/gointerpreter/          Entry point, CLI flags, --dashboard, --web-dashboard, version
 internal/
 ├── core/                   Interpreter loop (LLM ↔ executor), context trimming, history
 ├── llm/                    Clients: OpenAI-compatible, Anthropic native, Ollama native
@@ -199,6 +225,7 @@ internal/
 ├── terminal/               REPL, glamour rendering, permission prompts, magic commands,
 │                           file tools, key/value state, macro recorder, interactive menu
 │   └── dashboard/          Bubble Tea TUI config (Provider / API Keys / Models / Preview)
+├── webdashboard/           Go HTTP server + embedded React SPA + REST API
 ├── voice/                  Speech-to-text + text-to-speech (Mistral + local), race STT,
 │                           wake-word detection
 ├── messages/               Message types, OpenAI format conversion
