@@ -10,8 +10,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
 )
 
 // WakeWordDetector listens for a wake word (e.g., "Robert") and triggers transcription.
@@ -169,9 +167,8 @@ func (w *WakeWordDetector) recordShortClip(outputPath string, duration int) erro
 
 // getInputDevice returns the configured input device or default.
 func (w *WakeWordDetector) getInputDevice() string {
-	if w.config != nil && w.config.Audio.InputDevice != "" {
-		return w.config.Audio.InputDevice
-	}
+	// For now, return default as we don't have access to config here
+	// In a full implementation, this would be passed in or accessed via a config manager
 	return "default"
 }
 

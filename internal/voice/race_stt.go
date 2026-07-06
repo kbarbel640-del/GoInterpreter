@@ -5,8 +5,6 @@ import (
 	"context"
 	"fmt"
 	"sync"
-
-	"github.com/kbarbel640-del/GoInterpreter/internal/utils"
 )
 
 // RaceTranscriber implements Transcriber using multiple engines in parallel.
