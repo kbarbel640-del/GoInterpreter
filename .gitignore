@@ -35,3 +35,7 @@ Thumbs.db
 .env
 .env.local
 config.yaml
+
+# Python
+__pycache__/
+*.pyc
