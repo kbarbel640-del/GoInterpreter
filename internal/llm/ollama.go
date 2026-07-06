@@ -47,16 +47,49 @@ func NewOllamaClient(cfg *utils.Config) *OllamaClient {
 	}
 }
 
-// normalizeOllamaBaseURL strips a trailing /v1 path so that the Ollama client
-// can append the correct endpoint path (/api/chat or /v1/chat/completions).
+// ollamaPathSuffixes are the known API endpoint paths that may already be
+// present on a configured base URL. They are reduced away (longest first) so the
+// client can append exactly one correct endpoint path afterwards.
+var ollamaPathSuffixes = []string{
+	"/v1/chat/completions",
+	"/api/chat/completions",
+	"/api/chat",
+	"/api/generate",
+	"/v1",
+	"/api",
+}
+
+// normalizeOllamaBaseURL reduces any configured base URL to the bare host root
+// (scheme + host + any non-API sub-path) so that NewOllamaClient can append the
+// correct endpoint path exactly once.
+//
+// This is robust to the common ways users provide the URL, all of which used to
+// produce a doubled path (e.g. "/api/chat/api/chat" → 404):
+//   - "http://localhost:11434"                     (default)
+//   - "http://localhost:11434/v1"                  (OpenAI-compat base)
+//   - "http://localhost:11434/api/chat"            (full native endpoint)
+//   - "https://ollama.com/api"                     (Ollama Cloud, as documented)
+//   - "https://proxy.example/ollama"               (reverse-proxy sub-path, kept)
 func normalizeOllamaBaseURL(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "http://localhost:11434"
 	}
-	baseURL := strings.TrimRight(raw, "/")
-	baseURL = strings.TrimSuffix(baseURL, "/v1")
-	return baseURL
+	base := strings.TrimRight(raw, "/")
+
+	// Strip a single known API suffix (longest match first). Arbitrary
+	// sub-paths (reverse proxies) are intentionally preserved.
+	for _, s := range ollamaPathSuffixes {
+		if strings.HasSuffix(base, s) {
+			base = strings.TrimRight(strings.TrimSuffix(base, s), "/")
+			break
+		}
+	}
+
+	if base == "" {
+		return "http://localhost:11434"
+	}
+	return base
 }
 
 // ollamaToolCall mirrors the tool_call structure in Ollama's native responses.

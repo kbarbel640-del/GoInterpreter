@@ -247,8 +247,10 @@ tts_models:
   - name: "voxtral-mini-tts-latest"
     provider: "mistral"
     alias: "voxtral-tts"
-    voice: "de_helena_neutral"
-    response_format: "wav"
+    # Voice must be a valid Mistral slug. List them with:
+    #   curl https://api.mistral.ai/v1/audio/voices -H "Authorization: Bearer $MISTRAL_API_KEY"
+    # e.g. en_paul_neutral, gb_oliver_neutral, gb_jane_sarcasm
+    voice: "en_paul_neutral"
 
 # --- Audio Device Settings ---
 audio:

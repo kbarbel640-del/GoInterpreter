@@ -204,7 +204,8 @@ func resolveTTSVoice(vc *utils.VoiceConfig, alias string) string {
 			return m.Voice
 		}
 	}
-	return "de_helena_neutral"
+	// Default to a valid Mistral voice slug (see GET /v1/audio/voices).
+	return "en_paul_neutral"
 }
 
 // IsAvailable checks if the voice system has the requested engines initialized.
