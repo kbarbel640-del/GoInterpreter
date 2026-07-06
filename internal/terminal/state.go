@@ -207,7 +207,8 @@ func NamespaceStateSave(namespace, key, value string) error {
 // NamespaceStateLoad loads a value with a namespace prefix.
 func NamespaceStateLoad(namespace, key string) (string, bool, error) {
 	fullKey := fmt.Sprintf("%s:%s", namespace, key)
-	return StateLoad(fullKey)
+	value, exists, err := StateLoad(fullKey)
+	return value, exists, err
 }
 
 // NamespaceStateList lists all keys in a namespace.

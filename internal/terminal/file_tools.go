@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/fatih/color"
@@ -149,12 +148,12 @@ func GrepFile(pattern, path string, caseSensitive bool) error {
 	found := false
 	
 	for {
-		line, readErr := reader.ReadString('\n')
-		if readErr != nil {
-			if readErr == io.EOF {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			if err == io.EOF {
 				break
 			}
-			return fmt.Errorf("failed to read file: %w", readErr)
+			return fmt.Errorf("failed to read file: %w", err)
 		}
 		
 		lineNum++
