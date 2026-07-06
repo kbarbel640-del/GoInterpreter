@@ -61,6 +61,10 @@ type VoiceConfig struct {
 	TTSProviders         []TTSProvider        `yaml:"tts_providers"`
 	TTSModels            []TTSModel           `yaml:"tts_models"`
 	Audio                AudioConfig          `yaml:"audio"`
+	// Wake word detection settings
+	WakeWord string `yaml:"wake_word"` // e.g., "Robert" - empty disables wake word detection
+	// Race STT settings - use multiple transcribers in parallel, first result wins
+	RaceSTTEnabled bool `yaml:"race_stt_enabled"`
 }
 
 // TranscribeProvider defines a speech-to-text provider.
@@ -129,6 +133,8 @@ func DefaultConfig() *Config {
 			NarratorEnabled:      false,
 			ActiveTranscribeModel: "voxtral-realtime",
 			ActiveTTSModel:       "voxtral-tts",
+			WakeWord:             "", // Disabled by default, set to "Robert" to enable
+			RaceSTTEnabled:       true, // Enable race mode for STT by default
 			Audio: AudioConfig{
 				InputVolume:  1.0,
 				OutputVolume: 1.0,

@@ -28,13 +28,17 @@ type TTSEngine interface {
 // EngineManager holds the active transcriber and TTS engine.
 // It is created from the application config.
 type EngineManager struct {
-	Transcriber Transcriber
-	TTS         TTSEngine
-	Config      *utils.VoiceConfig
+	Transcriber   Transcriber
+	TTS           TTSEngine
+	Config        *utils.VoiceConfig
+	RaceTranscriber *RaceTranscriber
+	WakeDetector  *WakeWordDetector
 }
 
 // NewEngineManager creates voice engines from the application configuration.
 // It selects Mistral or local engines based on the configured model aliases.
+// If RaceSTTEnabled is true, it wraps all available transcribers in a RaceTranscriber.
+// If WakeWord is set, it creates a WakeWordDetector for voice activation.
 func NewEngineManager(cfg *utils.Config) (*EngineManager, error) {
 	voiceCfg := cfg.Voice
 
@@ -45,6 +49,11 @@ func NewEngineManager(cfg *utils.Config) (*EngineManager, error) {
 
 	var tr Transcriber
 	var tts TTSEngine
+	var raceTr *RaceTranscriber
+	var wakeDetector *WakeWordDetector
+
+	// Collect all available transcribers for race mode
+	var availableTranscribers []Transcriber
 
 	// Select transcriber based on active model alias.
 	if voiceCfg.VoiceModeEnabled && voiceCfg.ActiveTranscribeModel != "" {
@@ -53,11 +62,32 @@ func NewEngineManager(cfg *utils.Config) (*EngineManager, error) {
 		case "mistral":
 			apiKey := resolveAPIKey(&voiceCfg, "mistral", cfg.APIKey)
 			baseURL := resolveTranscribeBaseURL(&voiceCfg, "mistral")
-			tr = NewMistralSTT(baseURL, apiKey, voiceCfg.ActiveTranscribeModel)
+			mistralSTT := NewMistralSTT(baseURL, apiKey, voiceCfg.ActiveTranscribeModel)
+			tr = mistralSTT
+			availableTranscribers = append(availableTranscribers, mistralSTT)
 		case "local":
-			tr = NewLocalSTT()
+			localSTT := NewLocalSTT()
+			tr = localSTT
+			availableTranscribers = append(availableTranscribers, localSTT)
 		default:
 			return nil, fmt.Errorf("unknown transcribe provider: %s", provider)
+		}
+	}
+
+	// If RaceSTT is enabled and we have multiple transcribers, create a race transcriber
+	if voiceCfg.RaceSTTEnabled && len(availableTranscribers) > 1 {
+		raceTr = NewRaceTranscriber(availableTranscribers, &voiceCfg)
+		tr = raceTr // Use race transcriber as the primary
+		if voiceCfg.Verbose {
+			fmt.Printf("  [voice] Race STT enabled with %d transcribers\n", len(availableTranscribers))
+		}
+	}
+
+	// Create wake word detector if wake word is configured
+	if voiceCfg.WakeWord != "" && voiceCfg.VoiceModeEnabled && tr != nil {
+		wakeDetector = NewWakeWordDetector(voiceCfg.WakeWord, tr, &voiceCfg)
+		if voiceCfg.Verbose {
+			fmt.Printf("  [voice] Wake word detection enabled: %q\n", voiceCfg.WakeWord)
 		}
 	}
 
@@ -78,9 +108,11 @@ func NewEngineManager(cfg *utils.Config) (*EngineManager, error) {
 	}
 
 	return &EngineManager{
-		Transcriber: tr,
-		TTS:         tts,
-		Config:      &voiceCfg,
+		Transcriber:    tr,
+		TTS:            tts,
+		Config:         &voiceCfg,
+		RaceTranscriber: raceTr,
+		WakeDetector:   wakeDetector,
 	}, nil
 }
 
