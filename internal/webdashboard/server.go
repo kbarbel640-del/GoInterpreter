@@ -117,14 +117,17 @@ func (s *Server) registerStaticRoutes() {
 			return
 		}
 
-		// If the requested file exists in the embedded FS, serve it directly.
-		cleanPath := path.Clean(r.URL.Path)
-		if cleanPath == "/" {
-			cleanPath = "."
-		}
-		if _, err := fs.Stat(staticFS, cleanPath); err == nil {
-			fileServer.ServeHTTP(w, r)
-			return
+		// Serve a real embedded file (assets, favicon, index.html) directly so it
+		// gets the correct Content-Type. io/fs paths are unrooted, so the leading
+		// slash must be trimmed — otherwise fs.Stat always fails and every request
+		// (including /assets/*.js) falls through to index.html, breaking the SPA.
+		// "/" trims to "" and falls through to the SPA index below.
+		fsPath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if fsPath != "" && fsPath != "." {
+			if _, err := fs.Stat(staticFS, fsPath); err == nil {
+				fileServer.ServeHTTP(w, r)
+				return
+			}
 		}
 
 		// Otherwise fall back to index.html for SPA routing.
